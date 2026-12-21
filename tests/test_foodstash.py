@@ -104,13 +104,42 @@ class LookupTests(unittest.TestCase):
     def test_found(self, mocked):
         mocked.return_value = self.response({"status": 1, "product": {
             "product_name": "Tomatoes", "brands": "Brand", "quantity": "400 g"}})
-        self.assertEqual("Tomatoes", foodstash.lookup_product("0001234567890")["name"])
+        self.assertEqual("Tomatoes - Brand", foodstash.lookup_product("0001234567890")["name"])
         request = mocked.call_args.args[0]
         self.assertIn("/0001234567890.json", request.full_url)
         self.assertIn("FoodStash/", request.headers["User-agent"])
         self.assertIn("https://ch.openfoodfacts.org/", request.full_url)
         self.assertIn("cc=ch&lc=de", request.full_url)
         self.assertIn("selected_images", request.full_url)
+
+    def test_product_title_brand_formatting(self):
+        cases = [
+            ("Tomatoes", "Brand", "Tomatoes - Brand"),
+            ("Nutella", "Ferrero, Nutella", "Nutella - Ferrero"),
+            ("MIGROS rice", "Migros, MIGROS", "MIGROS rice"),
+            ("Brand-X beans", "Brand X", "Brand-X beans"),
+            ("Brandish beans", "Brand", "Brandish beans - Brand"),
+            ("Rice", "Brand, brand, ", "Rice - Brand"),
+            ("Rice", None, "Rice"),
+            ("Rice", "", "Rice"),
+            ("x" * 160, "Brand", "x" * 160),
+        ]
+        for name, brands, expected in cases:
+            with self.subTest(name=name, brands=brands):
+                title = foodstash.product_title(name, brands)
+                self.assertEqual(expected, title)
+                self.assertLessEqual(len(title), 160)
+                self.assertEqual(title, foodstash.product_title(title, brands))
+
+    def test_brand_title_saved_without_rewriting_manual_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            inventory = foodstash.Inventory(Path(temp) / "stock.db")
+            title = foodstash.product_title("Tomatoes", "Brand")
+            generated = inventory.add(item(name=title))
+            manual = inventory.add(item(name="My own tomatoes"))
+            self.assertEqual([title, "My own tomatoes"],
+                             [next(row["name"] for row in inventory.list() if row["id"] == key)
+                              for key in (generated["id"], manual["id"])])
 
     @patch("foodstash.urlopen")
     def test_localized_image_preference_and_fallback(self, mocked):
@@ -214,7 +243,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual([], self.request("/api/items")[1]["items"])
 
     def test_assets_and_unknown_paths(self):
-        for path in ["/", "/app.js", "/styles.css"]:
+        for path in ["/", "/app.js", "/theme.js", "/styles.css"]:
             with urlopen(self.base + path) as response:
                 self.assertEqual(200, response.status)
                 self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])

@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#165b46">
   <title>FoodStash - Your cellar, in order</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -21,6 +22,15 @@
   </aside>
   <main>
     <header class="page-header"><div><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Your cellar, in order<span>.</span></h1><p class="subtitle">Know what's in stock. Enjoy it before it's gone.</p></div><div class="header-actions"><button id="tablet-mode" class="secondary" aria-pressed="false">Tablet mode</button><button id="open-add" class="primary"><span aria-hidden="true">+</span> Add to reserves</button></div></header>
+    <section class="theme-settings" aria-label="Appearance">
+      <span id="theme-label">Appearance</span>
+      <div class="theme-options" role="group" aria-labelledby="theme-label">
+        <button type="button" class="theme-option" data-theme-choice="system" aria-pressed="true">System</button>
+        <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false">Light</button>
+        <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false">Dark</button>
+      </div>
+      <span id="theme-status" role="status" aria-live="polite"></span>
+    </section>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
     <p class="tablet-only scanner-ready">Scanner ready. Scan to add or remove stock. New products open the add form automatically.</p>
     <section class="stats" aria-label="Inventory summary">
@@ -38,7 +48,7 @@
   </main>
   <dialog id="scan-dialog" aria-labelledby="scan-title">
     <div class="scan-choice">
-      <h2 id="scan-title">Product in storage</h2>
+      <h2 id="scan-title" tabindex="-1">Product in storage</h2>
       <div id="scan-image" class="photo-frame"></div>
       <a id="scan-photo-source" target="_blank" rel="noopener noreferrer" hidden>Photo: Open Food Facts (CC BY-SA)</a>
       <p id="scan-summary"></p>
@@ -49,14 +59,14 @@
   </dialog>
   <dialog id="item-dialog" aria-labelledby="dialog-title">
     <form id="item-form">
-      <div class="dialog-header"><div><p class="eyebrow">MAKE ROOM FOR SOMETHING GOOD</p><h2 id="dialog-title">Add to your reserves</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Close dialog">&times;</button></div>
+      <div class="dialog-header"><div><p class="eyebrow">MAKE ROOM FOR SOMETHING GOOD</p><h2 id="dialog-title" tabindex="-1">Add to your reserves</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Close dialog">&times;</button></div>
       <div class="scan-box"><label for="barcode">Scan a barcode</label><div class="input-action"><input id="barcode" name="barcode" inputmode="numeric" pattern="[0-9]{4,32}" maxlength="32" autocomplete="off" placeholder="Scan or type the barcode"><button type="button" id="lookup" class="primary">Look up</button></div><p id="lookup-status" role="status">Use a USB / Bluetooth scanner, or enter a product manually below.</p></div>
       <button type="button" id="desktop-setup" class="secondary" hidden>Set up product in desktop mode</button>
       <button type="button" id="retry-lookup" class="secondary" hidden>Retry lookup</button>
       <div id="product-photo" class="product-photo" hidden><div id="lookup-image" class="photo-frame"></div><a id="photo-source" target="_blank" rel="noopener noreferrer">Photo: Open Food Facts contributors (CC BY-SA)</a></div>
       <input id="image_url" name="image_url" type="hidden" value="" hidden>
       <label for="name">Product name <span class="required">*</span></label><input id="name" name="name" required maxlength="160" placeholder="e.g. Chopped tomatoes">
-      <div class="form-row"><div><label for="expires_on">Expiry date <span class="required">*</span></label><input type="date" id="expires_on" name="expires_on" required><div class="date-shortcuts"><button type="button" data-days="1">Tomorrow</button><button type="button" data-days="7">+1 week</button><button type="button" data-days="30">+30 days</button></div></div><div class="quantity-field"><label for="quantity">Quantity <span class="required">*</span></label><div class="stepper"><button type="button" id="quantity-minus" aria-label="Decrease quantity">-</button><input id="quantity" name="quantity" type="number" min="1" max="9999" step="1" value="1" required><button type="button" id="quantity-plus" aria-label="Increase quantity">+</button></div></div></div>
+      <div class="form-row"><div><label for="expires_on">Expiry date <span class="required">*</span></label><input type="date" id="expires_on" name="expires_on" required><div class="date-shortcuts"><button type="button" data-days="1">Tomorrow</button><button type="button" data-days="7">+1 week</button><button type="button" data-days="30">+30 days</button></div><div id="existing-expiries" hidden><p>Or reuse a stocked batch date:</p><div id="existing-expiry-options" class="date-shortcuts" role="group" aria-label="Existing expiry dates"></div></div></div><div class="quantity-field"><label for="quantity">Quantity <span class="required">*</span></label><div class="stepper"><button type="button" id="quantity-minus" aria-label="Decrease quantity">-</button><input id="quantity" name="quantity" type="number" min="1" max="9999" step="1" value="1" required><button type="button" id="quantity-plus" aria-label="Increase quantity">+</button></div></div></div>
       <label class="typing-only" for="location">Shelf or location <span class="optional">optional</span></label><input class="typing-only" id="location" name="location" maxlength="80" placeholder="e.g. Cellar, shelf 2">
       <label class="typing-only" for="notes">Notes <span class="optional">optional</span></label><textarea class="typing-only" id="notes" name="notes" maxlength="500" rows="2" placeholder="Anything worth remembering"></textarea>
       <p class="form-hint">Each addition is a separate batch, so different expiry dates stay separate.</p>

@@ -13,6 +13,7 @@ let loadSequence = 0;
 let tabletMode = new URL(location.href).searchParams.get("tablet") === "1";
 let scanBuffer = "";
 let lastScanKey = 0;
+let scannerEnterLocked = false;
 let scanSequence = 0;
 let scanProduct = null;
 let mutationBusy = false;
@@ -23,14 +24,31 @@ const scanDialog = $("#scan-dialog");
 function startScannedAdd(barcode, product = null) {
   scanDialog.close();
   openForm();
+  $("#dialog-title").focus();
   $("#barcode").value = barcode;
   if (product) {
+    showExistingExpiryDates(items.filter((item) => item.barcode === barcode));
     $("#name").value = product.name;
     $("#location").value = product.location;
     setProductPhoto(product.image_url || "", product.name, barcode);
     $("#lookup-status").textContent = "Using saved product details. Choose the expiry date and quantity for a new batch.";
     updateSaveState();
   } else lookup();
+}
+
+function showExistingExpiryDates(batches) {
+  const options = $("#existing-expiry-options");
+  options.replaceChildren();
+  const dates = [...new Set(batches.map((batch) => batch.expires_on)
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date || "") && !Number.isNaN(new Date(`${date}T12:00:00`).getTime())))].sort();
+  $("#existing-expiries").hidden = dates.length === 0;
+  for (const date of dates) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = dateFormat.format(new Date(`${date}T12:00:00`));
+    button.addEventListener("click", () => { $("#expires_on").value = date; });
+    options.append(button);
+  }
 }
 
 async function handleScan(barcode) {
@@ -54,7 +72,7 @@ async function handleScan(barcode) {
     $("#scan-add").disabled = false;
     $("#scan-remove").disabled = false;
     if (!scanDialog.open) scanDialog.showModal();
-    $("#scan-add").focus();
+    $("#scan-title").focus();
   } catch (error) {
     notice(`Cannot check current stock: ${error.message} Automatic refresh will retry. Scan again once connected.`, true);
   }
@@ -102,6 +120,7 @@ function applyTabletMode() {
   $("#quantity").inputMode = tabletMode ? "none" : "numeric";
   $("#expires_on").inputMode = tabletMode ? "none" : "text";
   scanBuffer = "";
+  scannerEnterLocked = false;
   updateSaveState();
 }
 
@@ -138,6 +157,7 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     scanBuffer = (scanBuffer + event.key).slice(-32);
     lastScanKey = now;
+    scannerEnterLocked = true;
   } else if (event.key === "Enter" && scanBuffer) {
     event.preventDefault();
     event.stopPropagation();
@@ -149,12 +169,18 @@ document.addEventListener("keydown", (event) => {
       return;
     }
     handleScan(barcode);
-  } else if (event.key === "Enter") {
-    // Ignore duplicate/late scanner suffixes rather than activating a focused button.
+  } else if (event.key === "Enter" && scannerEnterLocked) {
+    // Scanner Enter is indistinguishable from keyboard Enter until the user interacts again.
     event.preventDefault();
-  } else if (event.key.length === 1) {
+    event.stopPropagation();
+  } else if (event.key !== "Enter") {
     scanBuffer = "";
+    scannerEnterLocked = false;
   }
+}, true);
+document.addEventListener("pointerdown", () => {
+  scanBuffer = "";
+  scannerEnterLocked = false;
 }, true);
 
 function localDate(date = new Date()) {
@@ -316,6 +342,7 @@ function cancelLookup() {
 function openForm(item = null) {
   cancelLookup();
   form.reset();
+  showExistingExpiryDates([]);
   setProductPhoto(item ? item.image_url : "", item ? item.name : "", item ? item.barcode : "");
   editingId = item ? item.id : null;
   $("#dialog-title").textContent = item ? "Edit this batch" : "Add to your reserves";

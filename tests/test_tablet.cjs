@@ -9,6 +9,7 @@ class Element {
     this.textContent = "";
     this.hidden = false;
     this.disabled = false;
+    this.children = [];
     this.handlers = {};
     this.classes = new Set();
     this.classList = {
@@ -20,10 +21,10 @@ class Element {
   addEventListener(name, callback) { this.handlers[name] = callback; }
   setAttribute() {}
   removeAttribute() {}
-  append() {}
+  append(child) { this.children.push(child); }
   querySelector() { return new Element(); }
   cloneNode() { return new Element(); }
-  replaceChildren() {}
+  replaceChildren(...children) { this.children = children; }
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; this.handlers.close?.(); }
@@ -44,6 +45,7 @@ async function main() {
   let mutations = 0;
   const intervals = [];
   const windowHandlers = {};
+  let now = 1000000;
   const document = {
     body: new Element(),
     querySelector: element,
@@ -60,7 +62,7 @@ async function main() {
   const context = vm.createContext({
     document, location, URL, Intl, Date, AbortController, console,
     history: { replaceState: (_state, _title, url) => { location.href = url.href; } },
-    performance: { now: () => Date.now() },
+    performance: { now: () => now },
     window: { addEventListener: (name, callback) => { windowHandlers[name] = callback; } },
     setInterval: (callback, ms) => intervals.push({callback, ms}),
     fetch: async (url, options = {}) => {
@@ -95,10 +97,25 @@ async function main() {
   assert.equal(element("#item-dialog").open, true);
   assert.equal(element("#name").value, product.name);
   assert.equal(element("#save").disabled, false);
+  assert.equal(element("#existing-expiries").hidden, true, "Out-of-stock scans offer no existing dates");
   assert.equal(lookups, 1);
-  const suffix = { key: "Enter", preventDefault() { this.prevented = true; } };
+  const suffix = { key: "Enter", preventDefault() { this.prevented = true; }, stopPropagation() {} };
   handlers.keydown(suffix);
   assert.equal(suffix.prevented, true, "Duplicate scanner suffix must not activate a focused button");
+  now += 2000;
+  const delayedSuffix = { key: "Enter", preventDefault() { this.prevented = true; }, stopPropagation() {} };
+  handlers.keydown(delayedSuffix);
+  assert.equal(delayedSuffix.prevented, true, "Delayed scanner suffix must not activate a focused button");
+  handlers.keydown({ key: "Tab" });
+  const keyboardEnter = { key: "Enter", preventDefault() { this.prevented = true; } };
+  handlers.keydown(keyboardEnter);
+  assert.equal(keyboardEnter.prevented, undefined, "Keyboard navigation restores normal Enter activation");
+  scan("3017620422003");
+  await settle();
+  handlers.pointerdown();
+  const touchFollowedByEnter = { key: "Enter", preventDefault() { this.prevented = true; } };
+  handlers.keydown(touchFollowedByEnter);
+  assert.equal(touchFollowedByEnter.prevented, undefined, "A deliberate touch restores normal Enter activation");
   product = null;
   scan("0000000000000");
   await settle();
@@ -126,10 +143,24 @@ async function main() {
   assert.match(element("#scan-summary").textContent, /5 in stock across 2 batches/);
   assert.match(element("#scan-batch").textContent, /Shelf A/);
   assert.equal(mutations, 0, "Scan alone must never mutate inventory");
+  now += 5000;
+  const delayedChoiceSuffix = { key: "Enter", preventDefault() { this.prevented = true; }, stopPropagation() {} };
+  handlers.keydown(delayedChoiceSuffix);
+  assert.equal(delayedChoiceSuffix.prevented, true, "Delayed suffix cannot activate a scan choice");
+  handlers.pointerdown();
   element("#scan-add").handlers.click();
   assert.equal(element("#scan-dialog").open, false);
   assert.equal(element("#name").value, "Stored food");
   assert.equal(element("#expires_on").value, "", "New batch must require its own expiry date");
+  assert.equal(element("#existing-expiries").hidden, false);
+  const expiryOptions = element("#existing-expiry-options").children;
+  assert.equal(expiryOptions.length, 2, "All distinct stocked dates should be offered");
+  expiryOptions[1].handlers.click();
+  assert.equal(element("#expires_on").value, "2028-03-01");
+  expiryOptions[0].handlers.click();
+  assert.equal(element("#expires_on").value, "2027-01-01");
+  element("#expires_on").value = "2030-04-05";
+  assert.equal(element("#expires_on").value, "2030-04-05", "A different new date remains possible");
   scan("3017620422003");
   await settle();
   const removal = element("#scan-remove").handlers.click();
@@ -161,6 +192,10 @@ async function main() {
   await settle();
   assert.equal(element("#sync-status").textContent, "Auto-sync connected");
   assert.equal(elements.has("#refresh"), false, "Refresh button is no longer wired");
+  vm.runInContext('showExistingExpiryDates([{expires_on:""}, {expires_on:null}])', context);
+  assert.equal(element("#existing-expiries").hidden, true, "No dates means no reuse option");
+  vm.runInContext('showExistingExpiryDates([{expires_on:"2028-03-01"}, {expires_on:"2028-03-01"}])', context);
+  assert.equal(element("#existing-expiry-options").children.length, 1, "Duplicate dates appear once");
   console.log("PASS: tablet scanner, unknown guard, in-stock Add/Remove, earliest batch/quantities, duplicate mutation guard, visible polling, visibility/focus refresh and failure recovery.");
 }
 

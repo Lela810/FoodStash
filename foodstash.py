@@ -151,6 +151,22 @@ class Inventory:
             return True
 
 
+def product_title(name, brands):
+    title = name.strip()[:160]
+    if not isinstance(brands, str):
+        return title
+    for brand in brands.split(","):
+        brand = brand.strip()
+        normalized_brand = " ".join(re.findall(r"\w+", brand.casefold()))
+        normalized_title = " ".join(re.findall(r"\w+", title.casefold()))
+        if not normalized_brand or f" {normalized_brand} " in f" {normalized_title} ":
+            continue
+        candidate = f"{title} - {brand}"
+        if len(candidate) <= 160:
+            title = candidate
+    return title
+
+
 def lookup_product(barcode):
     if not re.fullmatch(r"(?:[0-9]{8}|[0-9]{12,14})", barcode):
         raise ValidationError("Lookup supports 8, 12, 13 or 14 digit food barcodes. Other products can be entered manually.")
@@ -183,7 +199,7 @@ def lookup_product(barcode):
                      if isinstance(product.get(field), str) and product[field].strip()), None)
         if not isinstance(name, str) or not name.strip():
             return None
-        return {"barcode": barcode, "name": name.strip()[:160],
+        return {"barcode": barcode, "name": product_title(name, product.get("brands")),
                 "image_url": product_image(product),
                 "brand": product.get("brands") if isinstance(product.get("brands"), str) else "",
                 "size": product.get("quantity") if isinstance(product.get("quantity"), str) else ""}
@@ -250,6 +266,7 @@ def make_handler(inventory):
                     return self.send_json(200, {"product": lookup_product(path.removeprefix("/api/products/"))})
                 assets = {"/": ("index.html", "text/html; charset=utf-8"),
                           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                          "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
                           "/styles.css": ("styles.css", "text/css; charset=utf-8")}
                 if path in assets:
                     filename, content_type = assets[path]
