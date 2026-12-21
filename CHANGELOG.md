@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-22
+
+- Add system-aware appearance settings and a compact light/dark toggle in tablet mode.
+- Improve the 800 x 480 tablet layout, scanner handling and reuse of existing expiry dates.
+- Include missing brands in lookup titles and improve product image presentation.
+
 ## 0.1.0 - 2026-11-12
 
 - Initial cellar inventory app with keyboard-wedge barcode scanning and Open Food Facts lookup.

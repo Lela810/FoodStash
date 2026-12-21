@@ -1,6 +1,6 @@
 # FoodStash
 
-Current release: **v0.1.0**
+Current release: **v0.2.0**
 
 Your cellar, in order. A small, self-hosted web app for scanning food reserves, recording expiry dates on a touchscreen, and knowing what to use next.
 
@@ -16,7 +16,7 @@ Expiry indicators are reminders, not food-safety advice. Always check the produc
 
 ### Appearance
 
-Use the **Appearance** controls to choose **System**, **Light**, or **Dark** in either desktop or tablet mode. System is the default and follows your device's light/dark setting, including changes while the page is open. An explicit choice is saved in this browser; select System to return to automatic behavior. Browser storage must be available to retain the choice after a reload; it is not shared between devices.
+On desktop, use the **Appearance** controls to choose **System**, **Light**, or **Dark**. In tablet mode, the sun/moon button shows the current appearance and toggles between light and dark. System is the default and follows your device's light/dark setting, including changes while the page is open. A manual choice is saved in this browser; exit tablet mode and select **System** to return to automatic behavior. Browser storage must be available to retain the choice after a reload; it is not shared between devices.
 
 ## Run locally with Docker
 
@@ -40,7 +40,7 @@ The local build is allowed at any time; only **GitHub automated builds/publicati
 After the first release tag has been pushed and its workflow succeeds, the exact image is:
 
 ```text
-ghcr.io/lela810/foodstash:0.1.0
+ghcr.io/lela810/foodstash:0.2.0
 ```
 
 No image is published merely by committing this source. From this checkout, use the registry image instead of building:
@@ -119,6 +119,7 @@ python -m unittest discover -s tests -v
 python scripts/check_release.py
 node --check static/app.js
 node tests/test_tablet.cjs
+node tests/test_theme.cjs
 docker compose config --quiet
 ```
 
@@ -130,7 +131,7 @@ Ordinary branch pushes and pull requests run checks only: **they do not build or
 
 1. Choose a new stable semantic version. Update `VERSION`, **this README's current release and image example**, `compose.yaml` default and the first release heading/notes in `CHANGELOG.md` in one commit. The app reads `VERSION` directly.
 2. Run the checks above, including local Docker validation, and test the app locally. Commit the changes.
-3. Obtain approval before pushing. Push the branch, then create and push the matching tag, for example `git tag v0.1.0` and `git push origin v0.1.0`.
+3. Obtain approval before pushing. Push the branch, then create and push the matching tag, for example `git tag v0.2.0` and `git push origin v0.2.0`.
 4. GitHub Actions validates the tag against release metadata, tests, and refuses an already-published version; then builds `linux/amd64` and `linux/arm64` images and publishes `ghcr.io/lela810/foodstash:X.Y.Z` using `GITHUB_TOKEN` (`packages: write`). Enable Actions for the repository and permit package publishing. No registry password secret is needed.
 
 Release tags and image versions are immutable: never move/reuse a tag. A workflow rerun after an image exists deliberately fails rather than overwriting it; fix code with a new version/tag. README/changelog updates are intentionally reviewed source changes, not bot commits after publication, so the tagged source, running app and docs agree. No deployment happens automatically.

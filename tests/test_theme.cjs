@@ -10,10 +10,16 @@ function page(storage, dark = false) {
     addEventListener(name, callback) { this[name] = callback; },
   }));
   const status = {textContent: ""};
+  const icon = {textContent: ""};
+  const toggle = {
+    setAttribute(name, value) { this[name] = value; },
+    addEventListener(name, callback) { this[name] = callback; },
+    querySelector: () => icon,
+  };
   const document = {
     documentElement: {dataset: {}},
     querySelectorAll: () => buttons,
-    querySelector: () => status,
+    querySelector: (selector) => selector === "#theme-status" ? status : toggle,
   };
   const system = {matches: dark, addEventListener(name, callback) { this[name] = callback; }};
   const window = {
@@ -21,7 +27,7 @@ function page(storage, dark = false) {
     addEventListener(name, callback) { this[name] = callback; },
   };
   vm.runInNewContext(source, {document, window, localStorage: storage});
-  return {document, system, window, status, buttons};
+  return {document, system, window, status, buttons, toggle, icon};
 }
 
 const values = new Map();
@@ -33,9 +39,23 @@ const storage = {
 let current = page(storage);
 assert.equal(current.document.documentElement.dataset.theme, "light");
 assert.equal(current.buttons[0]["aria-pressed"], "true");
+assert.equal(current.toggle["aria-pressed"], "false");
+assert.equal(current.icon.textContent, "\u2600");
 current.system.matches = true;
 current.system.change();
 assert.equal(current.document.documentElement.dataset.theme, "dark");
+assert.equal(current.toggle["aria-pressed"], "true");
+assert.equal(current.icon.textContent, "\u263e");
+current.toggle.click();
+assert.equal(values.get("foodstash-theme"), "light");
+assert.equal(current.buttons[1]["aria-pressed"], "true");
+assert.equal(current.toggle["aria-pressed"], "false");
+current.toggle.click();
+assert.equal(values.get("foodstash-theme"), "dark");
+assert.equal(current.buttons[2]["aria-pressed"], "true");
+current = page(storage);
+assert.equal(current.document.documentElement.dataset.theme, "dark");
+assert.equal(current.toggle["aria-pressed"], "true");
 current.buttons[1].click();
 assert.equal(values.get("foodstash-theme"), "light");
 current.system.change();
@@ -63,5 +83,8 @@ const unavailable = page({
 assert.match(unavailable.status.textContent, /cannot be saved/);
 unavailable.buttons[2].click();
 assert.equal(unavailable.document.documentElement.dataset.theme, "dark");
+assert.match(unavailable.status.textContent, /only until reload/);
+unavailable.toggle.click();
+assert.equal(unavailable.document.documentElement.dataset.theme, "light");
 assert.match(unavailable.status.textContent, /only until reload/);
 console.log("PASS: system theme, live changes, explicit persistence, system reset, cross-tab updates and unavailable storage.");
