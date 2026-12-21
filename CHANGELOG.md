@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - 2026-12-22
+
+- Publish a moving latest container tag alongside each versioned release.
+- Default Docker Compose to the latest published image, with an optional version override.
+
 ## 0.2.0 - 2026-12-22
 
 - Add system-aware appearance settings and a compact light/dark toggle in tablet mode.

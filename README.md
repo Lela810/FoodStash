@@ -1,6 +1,6 @@
 # FoodStash
 
-Current release: **v0.2.0**
+Current release: **v0.3.0**
 
 Your cellar, in order. A small, self-hosted web app for scanning food reserves, recording expiry dates on a touchscreen, and knowing what to use next.
 
@@ -41,7 +41,7 @@ After a new release workflow succeeds, the moving `latest` image and the exact v
 
 ```text
 ghcr.io/lela810/foodstash:latest
-ghcr.io/lela810/foodstash:0.2.0
+ghcr.io/lela810/foodstash:0.3.0
 ```
 
 No image is published merely by committing this source. From this checkout, use the registry image instead of building:
@@ -132,7 +132,7 @@ Ordinary branch pushes and pull requests run checks only: **they do not build or
 
 1. Choose a new stable semantic version. Update `VERSION`, **this README's current release and versioned image example**, and the first release heading/notes in `CHANGELOG.md` in one commit. The app reads `VERSION` directly.
 2. Run the checks above, including local Docker validation, and test the app locally. Commit the changes.
-3. Obtain approval before pushing. Push the branch, then create and push the matching tag, for example `git tag v0.2.0` and `git push origin v0.2.0`.
+3. Obtain approval before pushing. Push the branch, then create and push the matching tag, for example `git tag v0.3.0` and `git push origin v0.3.0`.
 4. GitHub Actions validates the tag against release metadata, tests, and refuses an already-published version; then builds `linux/amd64` and `linux/arm64` images and publishes `ghcr.io/lela810/foodstash:X.Y.Z` and `ghcr.io/lela810/foodstash:latest` using `GITHUB_TOKEN` (`packages: write`). Enable Actions for the repository and permit package publishing. No registry password secret is needed.
 
 Release tags and versioned image tags are immutable: never move/reuse them. The `latest` image tag moves with each new release. A workflow rerun after a versioned image exists deliberately fails rather than overwriting it; fix code with a new version/tag. README/changelog updates are intentionally reviewed source changes, not bot commits after publication, so the tagged source, running app and docs agree. No deployment happens automatically.
