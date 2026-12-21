@@ -1,6 +1,6 @@
 services:
   foodstash:
-    image: ghcr.io/lela810/foodstash:${FOODSTASH_VERSION:-0.2.0}
+    image: ghcr.io/lela810/foodstash:${FOODSTASH_VERSION:-latest}
     build:
       context: .
     ports:

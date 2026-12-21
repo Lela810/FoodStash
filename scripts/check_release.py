@@ -23,8 +23,8 @@ def check_release(root=ROOT, tag=None):
     if not image_versions or any(value != version for value in image_versions):
         errors.append("README image examples must match VERSION.")
     compose = (root / "compose.yaml").read_text(encoding="utf-8")
-    if f"ghcr.io/lela810/foodstash:${{FOODSTASH_VERSION:-{version}}}" not in compose:
-        errors.append("Compose default image version must match VERSION.")
+    if "ghcr.io/lela810/foodstash:${FOODSTASH_VERSION:-latest}" not in compose:
+        errors.append("Compose must default to the latest image while allowing a version override.")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     headings = re.findall(r"^## ([0-9]+\.[0-9]+\.[0-9]+) - \d{4}-\d{2}-\d{2}$", changelog, re.M)
     if not headings or headings[0] != version:

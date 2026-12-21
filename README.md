@@ -37,9 +37,10 @@ The local build is allowed at any time; only **GitHub automated builds/publicati
 
 ### Use a published release
 
-After the first release tag has been pushed and its workflow succeeds, the exact image is:
+After a new release workflow succeeds, the moving `latest` image and the exact versioned image are available:
 
 ```text
+ghcr.io/lela810/foodstash:latest
 ghcr.io/lela810/foodstash:0.2.0
 ```
 
@@ -50,7 +51,7 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-Only exact version tags are published, not `latest` or moving branch tags. To upgrade, use the matching release checkout, or set `FOODSTASH_VERSION` to the desired released version, pull, then recreate the container. Back up before upgrading. GHCR packages may initially be private: the owner can make the package public in GitHub package settings, or users can `docker login ghcr.io` with a token permitted to read the package.
+Compose defaults to `latest`, which moves when a new release is published, not on branch pushes. To pin an exact release, set `FOODSTASH_VERSION` to the desired version (for example, in a `.env` file), then pull and recreate the container. To upgrade `latest`, run the pull and up commands above again. Back up before upgrading. GHCR packages may initially be private: the owner can make the package public in GitHub package settings, or users can `docker login ghcr.io` with a token permitted to read the package.
 
 ### Cellar touchscreen / LAN access
 
@@ -129,9 +130,9 @@ Direct Python startup listens on all interfaces at port 8080 by default; set `FO
 
 Ordinary branch pushes and pull requests run checks only: **they do not build or publish a container**. The release workflow is triggered only by a pushed `vX.Y.Z` tag, and rejects prerelease tags, leading zeroes, malformed tags and version/documentation mismatches before reaching the build job.
 
-1. Choose a new stable semantic version. Update `VERSION`, **this README's current release and image example**, `compose.yaml` default and the first release heading/notes in `CHANGELOG.md` in one commit. The app reads `VERSION` directly.
+1. Choose a new stable semantic version. Update `VERSION`, **this README's current release and versioned image example**, and the first release heading/notes in `CHANGELOG.md` in one commit. The app reads `VERSION` directly.
 2. Run the checks above, including local Docker validation, and test the app locally. Commit the changes.
 3. Obtain approval before pushing. Push the branch, then create and push the matching tag, for example `git tag v0.2.0` and `git push origin v0.2.0`.
-4. GitHub Actions validates the tag against release metadata, tests, and refuses an already-published version; then builds `linux/amd64` and `linux/arm64` images and publishes `ghcr.io/lela810/foodstash:X.Y.Z` using `GITHUB_TOKEN` (`packages: write`). Enable Actions for the repository and permit package publishing. No registry password secret is needed.
+4. GitHub Actions validates the tag against release metadata, tests, and refuses an already-published version; then builds `linux/amd64` and `linux/arm64` images and publishes `ghcr.io/lela810/foodstash:X.Y.Z` and `ghcr.io/lela810/foodstash:latest` using `GITHUB_TOKEN` (`packages: write`). Enable Actions for the repository and permit package publishing. No registry password secret is needed.
 
-Release tags and image versions are immutable: never move/reuse a tag. A workflow rerun after an image exists deliberately fails rather than overwriting it; fix code with a new version/tag. README/changelog updates are intentionally reviewed source changes, not bot commits after publication, so the tagged source, running app and docs agree. No deployment happens automatically.
+Release tags and versioned image tags are immutable: never move/reuse them. The `latest` image tag moves with each new release. A workflow rerun after a versioned image exists deliberately fails rather than overwriting it; fix code with a new version/tag. README/changelog updates are intentionally reviewed source changes, not bot commits after publication, so the tagged source, running app and docs agree. No deployment happens automatically.
