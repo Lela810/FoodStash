@@ -43,11 +43,19 @@ previous test app first (this removes its saved settings).
    LAN address. The Android emulator can reach its host at `http://10.0.2.2:8080`.
    Do not use `localhost` for a server running on another device.
 2. Connect, grant camera access when prompted, then scan or enter a barcode.
-   The lookup fills the batch form; enter expiry and quantity before saving.
+   Scanning checks current inventory by exact barcode, regardless of product
+   title. For existing stock, add a new batch or select a batch to remove one.
+   Otherwise the lookup fills the batch form; enter expiry and quantity before saving.
+   Typing a name suggests products already in the pantry; selecting one fills
+   its barcode and image without linking to a product page.
    Products not found can be entered manually. Inventory is grouped into
    separate batches; **Remove 1** consumes one unit from the selected batch
    and removes the batch when its quantity reaches zero.
-3. Use **Refresh** after changes made elsewhere. If a mutation reports a
+3. Use **Settings** to change the server or choose system, light, or dark
+   appearance. The choice and server address are stored on the device.
+   HTTPS always uses platform certificate and hostname verification; there is
+   no self-signed-certificate bypass. Configure a trusted certificate or VPN.
+   Use **Refresh** after changes made elsewhere. If a mutation reports a
    connection error, refresh before retrying: the server may have applied it.
 
 The server has no built-in authentication or TLS. Plain HTTP is unencrypted and
@@ -55,10 +63,12 @@ should only be used on a trusted network; the app asks for confirmation before
 connecting. Do not expose the server directly to the Internet. For remote use,
 provide a trusted VPN or HTTPS reverse proxy with access controls; the client
 does not support interactive proxy login or custom authentication headers.
-Only scan lookup requests and explicitly requested inventory actions are sent;
-the bundled scanner processes camera frames on the device. Lookups made by the
-server contact Open Food Facts. The server address is stored on the device; app
-backup is disabled.
+The bundled scanner processes camera frames on the device. Lookups made by the
+server contact Open Food Facts. When a product has an image URL, the app requests
+that URL directly to display its image; the image host receives the request.
+Image URLs are not followed through redirects. Product images from Open Food
+Facts contributors are available under CC BY-SA. App backup is disabled.
 
 Camera hardware and autofocus quality vary. Lookup supports the server's 8, 12,
 13 and 14 digit formats; other inventory barcodes can be entered manually.
+Physical-device camera, insets, and appearance checks are still required.

@@ -3,6 +3,15 @@ package com.foodstash.android
 import java.net.URI
 
 object Contracts {
+    fun matchingBarcode(items: List<Item>, barcode: String): List<Item> =
+        if (barcode.isBlank()) emptyList() else items.filter { it.barcode == barcode }
+
+    fun imageUrl(value: String): Boolean {
+        val uri = try { URI(value) } catch (_: Exception) { return false }
+        return (uri.scheme == "https" || uri.scheme == "http") &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null
+    }
+
     fun serverUrl(input: String): String {
         val uri = try { URI(input.trim()) } catch (_: Exception) {
             throw IllegalArgumentException("Enter a valid server URL.")

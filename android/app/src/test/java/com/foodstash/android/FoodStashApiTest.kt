@@ -49,6 +49,13 @@ class FoodStashApiTest {
         assertEquals("/api/items", add.path)
     }
 
+    @Test fun healthWorksOverHttp() {
+        server.enqueue(MockResponse().setBody("""{"status":"ok","version":"1.0"}"""))
+
+        assertEquals("1.0", api.health())
+        assertEquals("/api/health", server.takeRequest().path)
+    }
+
     @Test fun consumeAndDeleteSendJsonBodiesAndSurfaceErrors() {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
         api.consume(7)
