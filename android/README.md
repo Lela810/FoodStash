@@ -14,6 +14,28 @@ on an Android 7.0 (API 24) or later device. From a shell with Gradle installed,
 run `gradle -p android :app:testDebugUnitTest :app:assembleDebug` from the
 repository root. Dependencies require network access on the first build.
 
+## Download a test APK from GitHub
+
+The **Android debug APK** workflow runs on pushes to
+`lela810-foodstash-android-app` and pull requests targeting that branch. It uses
+JDK 17 and Gradle 8.9 (this project does not include a Gradle wrapper), runs the
+debug unit tests, and builds the debug APK.
+
+1. Open the repository's **Actions** tab and select **Android debug APK**.
+2. Open a successful run for the desired branch and commit.
+3. Under **Artifacts**, download **FoodStash-debug-apk** while signed in to
+   GitHub. Artifacts expire after **14 days**; use a newer successful run after
+   expiration.
+4. Extract the downloaded ZIP and transfer `app-debug.apk` to an Android 7.0
+   (API 24) or later device. Allow installs from that source when Android
+   prompts, or install with `adb install -r app-debug.apk`.
+
+This is a **debug-signed APK for test installs**, not a Play Store release.
+No release signing secrets are used, and this workflow does not create GitHub
+Releases, tags, or container images. Debug signing keys can differ between CI
+runs; if Android rejects an update due to a signature mismatch, uninstall the
+previous test app first (this removes its saved settings).
+
 ## Connect and use
 
 1. Start FoodStash and ensure the phone can reach its port. On the same Wi-Fi,
