@@ -2,6 +2,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const source = fs.readFileSync("static/theme.js", "utf8");
+const html = fs.readFileSync("static/index.html", "utf8");
+const settings = html.match(/<section id="settings-view"[\s\S]*?<\/section>/);
+assert.ok(settings, "Appearance controls belong to the Settings view");
+for (const choice of ["system", "light", "dark"]) {
+  assert.match(settings[0], new RegExp(`data-theme-choice="${choice}"`));
+}
 
 function page(storage, dark = false) {
   const buttons = ["system", "light", "dark"].map((choice) => ({

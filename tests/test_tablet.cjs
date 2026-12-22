@@ -20,8 +20,8 @@ class Element {
     };
   }
   addEventListener(name, callback) { this.handlers[name] = callback; }
-  setAttribute() {}
-  removeAttribute() {}
+  setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
   append(child) { this.children.push(child); }
   querySelector() { return new Element(); }
   cloneNode() { return new Element(); }
@@ -59,6 +59,7 @@ async function main() {
   const timeouts = new Map();
   let nextTimeout = 0;
   const windowHandlers = {};
+  const window = { innerWidth: 800, addEventListener: (name, callback) => { windowHandlers[name] = callback; } };
   let now = 1000000;
   const document = {
     body: new Element(),
@@ -67,6 +68,7 @@ async function main() {
     createElement: () => new Element(),
     addEventListener: (name, callback) => { handlers[name] = callback; },
   };
+  element("#settings-view").hidden = true;
   element("#item-form").reset = () => {
     for (const id of ["name", "barcode", "image_url", "expires_on", "location", "notes"]) element("#" + id).value = "";
     element("#quantity").value = "1";
@@ -77,7 +79,7 @@ async function main() {
     document, location, URL, Intl, Date, AbortController, console,
     history: { replaceState: (_state, _title, url) => { location.href = url.href; } },
     performance: { now: () => now },
-    window: { addEventListener: (name, callback) => { windowHandlers[name] = callback; } },
+    window,
     setInterval: (callback, ms) => intervals.push({callback, ms}),
     setTimeout: (callback, ms) => { const id = ++nextTimeout; timeouts.set(id, { callback, ms }); return id; },
     clearTimeout: (id) => timeouts.delete(id),
@@ -308,6 +310,36 @@ async function main() {
   assert.equal(groups[0].children.length, 3, "Each expiry retains a separate row");
   assert.equal(element("#stat-total").textContent, 7);
   assert.equal(element("#stat-batches").textContent, 4);
+  assert.match(html, /id="nav-settings"/);
+  assert.match(html, /id="settings-view"[^>]*hidden/);
+  const css = fs.readFileSync("static/styles.css", "utf8");
+  assert.match(css, /@media\(max-width:800px\)\{#nav-settings\{display:none\}\}/);
+  element("#nav-settings").handlers.click();
+  assert.notEqual(element("#settings-view").hidden, false, "Settings is unavailable in tablet mode");
+  element("#tablet-mode").handlers.click();
+  window.innerWidth = 1200;
+  element("#nav-settings").handlers.click();
+  assert.equal(element("#settings-view").hidden, false);
+  assert.equal(element("#inventory-view").hidden, true);
+  assert.equal(element("#nav-settings")["aria-current"], "page");
+  element("#nav-add").handlers.click();
+  assert.equal(element("#nav-settings")["aria-current"], undefined);
+  element("#item-dialog").close();
+  assert.equal(element("#nav-settings")["aria-current"], "page", "Closing add returns to Settings");
+  element("#nav-inventory").handlers.click();
+  assert.equal(element("#settings-view").hidden, true);
+  assert.equal(element("#inventory-view").hidden, false);
+  assert.equal(element("#nav-inventory")["aria-current"], "page");
+  element("#nav-settings").handlers.click();
+  window.innerWidth = 800;
+  windowHandlers.resize();
+  assert.equal(element("#settings-view").hidden, true, "Narrowing the viewport returns to inventory");
+  window.innerWidth = 1200;
+  element("#nav-settings").handlers.click();
+  element("#tablet-mode").handlers.click();
+  assert.equal(element("#settings-view").hidden, true, "Entering tablet mode returns to inventory");
+  assert.equal(element("#inventory-view").hidden, false);
+  assert.equal(element("#nav-inventory")["aria-current"], "page");
   console.log("PASS: tablet scanner, date shortcuts, batch grouping, scan choices and refresh.");
 }
 

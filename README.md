@@ -16,7 +16,7 @@ Expiry indicators are reminders, not food-safety advice. Always check the produc
 
 ### Appearance
 
-On desktop, use the **Appearance** controls to choose **System**, **Light**, or **Dark**. In tablet mode, the sun/moon button shows the current appearance and toggles between light and dark. System is the default and follows your device's light/dark setting, including changes while the page is open. A manual choice is saved in this browser; exit tablet mode and select **System** to return to automatic behavior. Browser storage must be available to retain the choice after a reload; it is not shared between devices.
+On desktop, open **Settings** in the left navigation and use the **Appearance** controls to choose **System**, **Light**, or **Dark**. In tablet mode, the sun/moon button shows the current appearance and toggles between light and dark. System is the default and follows your device's light/dark setting, including changes while the page is open. A manual choice is saved in this browser; exit tablet mode and select **System** on a desktop-sized screen to return to automatic behavior. Browser storage must be available to retain the choice after a reload; it is not shared between devices.
 
 ## Run locally with Docker
 

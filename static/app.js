@@ -20,7 +20,24 @@ let mutationBusy = false;
 let autoRefreshing = false;
 let inventoryLoaded = false;
 let toastTimer = null;
+let currentView = "inventory";
 const scanDialog = $("#scan-dialog");
+
+function showView(view) {
+  currentView = view;
+  const settings = view === "settings";
+  $("#settings-view").hidden = !settings;
+  $("#settings-heading").hidden = !settings;
+  $("#inventory-view").hidden = settings;
+  $("#inventory-heading").hidden = settings;
+  for (const name of ["inventory", "settings"]) {
+    const button = $(`#nav-${name}`);
+    const active = name === view;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
 
 function startScannedAdd(barcode, product = null) {
   scanDialog.close();
@@ -131,6 +148,7 @@ function setTabletMode(enabled) {
   clearTabletToast();
   if (enabled && !$("#notice").classList.contains("error")) notice("");
   tabletMode = enabled;
+  if (enabled && currentView === "settings") showView("inventory");
   const url = new URL(location.href);
   if (tabletMode) url.searchParams.set("tablet", "1");
   else url.searchParams.delete("tablet");
@@ -142,6 +160,9 @@ function setTabletMode(enabled) {
 }
 
 $("#tablet-mode").addEventListener("click", () => setTabletMode(!tabletMode));
+window.addEventListener("resize", () => {
+  if (window.innerWidth <= 800 && currentView === "settings") showView("inventory");
+});
 $("#desktop-setup").addEventListener("click", () => {
   setTabletMode(false);
   $("#name").focus();
@@ -399,6 +420,8 @@ function openForm(item = null) {
   $("#nav-add").classList.add("active");
   $("#nav-inventory").classList.remove("active");
   $("#nav-inventory").removeAttribute("aria-current");
+  $("#nav-settings").classList.remove("active");
+  $("#nav-settings").removeAttribute("aria-current");
   (tabletMode ? $("#close-dialog") : item ? $("#name") : $("#barcode")).focus();
 }
 
@@ -535,15 +558,22 @@ $("#barcode").addEventListener("input", () => {
 $("#lookup").addEventListener("click", lookup);
 $("#open-add").addEventListener("click", () => openForm());
 $("#nav-add").addEventListener("click", () => openForm());
-$("#nav-inventory").addEventListener("click", () => { if (!dialog.open) $("#search").focus(); });
+$("#nav-inventory").addEventListener("click", () => {
+  if (!dialog.open) {
+    showView("inventory");
+    $("#search").focus();
+  }
+});
+$("#nav-settings").addEventListener("click", () => {
+  if (!dialog.open && !tabletMode && window.innerWidth > 800) showView("settings");
+});
 $("#close-dialog").addEventListener("click", closeForm);
 $("#cancel").addEventListener("click", closeForm);
 dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
 dialog.addEventListener("close", () => {
   cancelLookup();
   $("#nav-add").classList.remove("active");
-  $("#nav-inventory").classList.add("active");
-  $("#nav-inventory").setAttribute("aria-current", "page");
+  showView(currentView);
 });
 $("#quantity-minus").addEventListener("click", () => {
   $("#quantity").value = Math.max(1, (Number($("#quantity").value) || 1) - 1);

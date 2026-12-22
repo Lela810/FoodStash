@@ -16,23 +16,27 @@
     <nav aria-label="Main navigation">
       <button class="nav-button active" id="nav-inventory" aria-current="page"><span aria-hidden="true">&#9638;</span> My reserves</button>
       <button class="nav-button" id="nav-add"><span aria-hidden="true">+</span> Scan &amp; add</button>
+      <button class="nav-button" id="nav-settings"><span aria-hidden="true">&#9881;</span> Settings</button>
     </nav>
     <div class="sidebar-note"><span class="leaf" aria-hidden="true">&#10043;</span><strong>Good food deserves<br>a good home.</strong><p>Keep track of what you have.<br>Make the most of every shelf.</p></div>
     <footer><span class="status-dot"></span> Your cellar companion <span id="version"></span></footer>
   </aside>
   <main>
-    <header class="page-header"><div><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Your cellar, in order<span>.</span></h1><p class="subtitle">Know what's in stock. Enjoy it before it's gone.</p></div><div class="header-actions"><button id="tablet-theme" type="button" class="tablet-only secondary" aria-label="Dark appearance" aria-pressed="false" title="Toggle light or dark appearance"><span aria-hidden="true">&#9728;</span></button><button id="tablet-mode" class="secondary" aria-pressed="false">Tablet mode</button><button id="open-add" class="primary"><span aria-hidden="true">+</span> Add to reserves</button></div></header>
-    <section class="theme-settings" aria-label="Appearance">
-      <span id="theme-label">Appearance</span>
-      <div class="theme-options" role="group" aria-labelledby="theme-label">
-        <button type="button" class="theme-option" data-theme-choice="system" aria-pressed="true">System</button>
-        <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false">Light</button>
-        <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false">Dark</button>
+    <header class="page-header"><div id="inventory-heading"><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Your cellar, in order<span>.</span></h1><p class="subtitle">Know what's in stock. Enjoy it before it's gone.</p></div><div id="settings-heading" hidden><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Settings<span>.</span></h1><p class="subtitle">Make FoodStash feel like home.</p></div><div class="header-actions"><button id="tablet-theme" type="button" class="tablet-only secondary" aria-label="Dark appearance" aria-pressed="false" title="Toggle light or dark appearance"><span aria-hidden="true">&#9728;</span></button><button id="tablet-mode" class="secondary" aria-pressed="false">Tablet mode</button><button id="open-add" class="primary"><span aria-hidden="true">+</span> Add to reserves</button></div></header>
+    <div id="theme-status" role="status" aria-live="polite"></div>
+    <section id="settings-view" class="inventory-panel settings-panel" aria-labelledby="settings-title" hidden>
+      <div class="panel-top"><div><h2 id="settings-title">Appearance</h2><p>Choose how FoodStash looks.</p></div></div>
+      <div class="theme-settings">
+        <div class="theme-options" role="group" aria-labelledby="settings-title">
+          <button type="button" class="theme-option" data-theme-choice="system" aria-pressed="true">System</button>
+          <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false">Light</button>
+          <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        </div>
       </div>
-      <span id="theme-status" role="status" aria-live="polite"></span>
     </section>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
     <div id="tablet-toast" class="tablet-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="inventory-view">
     <section class="stats" aria-label="Inventory summary">
       <article><span class="stat-icon green" aria-hidden="true">&#9638;</span><div><p>Items in reserve</p><strong id="stat-total">-</strong><small>across <span id="stat-batches">-</span> batches</small></div></article>
       <article><span class="stat-icon amber" aria-hidden="true">&#9684;</span><div><p>Use soon</p><strong id="stat-soon">-</strong><small>within the next 7 days</small></div></article>
@@ -45,6 +49,7 @@
       <div class="panel-bottom"><span id="result-count"></span><span>Products sorted by earliest expiry</span></div>
     </section>
     <p class="bottom-note"><span aria-hidden="true">&#10043;</span> A well-stocked cellar. A little less food waste.</p>
+    </div>
   </main>
   <dialog id="scan-dialog" aria-labelledby="scan-title">
     <div class="scan-choice">
