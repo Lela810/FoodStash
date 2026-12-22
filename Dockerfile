@@ -8,7 +8,7 @@ WORKDIR /app
 RUN groupadd --gid 10001 foodstash \
     && useradd --uid 10001 --gid foodstash --no-create-home foodstash \
     && mkdir /data && chown foodstash:foodstash /data
-COPY --chown=foodstash:foodstash foodstash.py VERSION ./
+COPY --chown=foodstash:foodstash foodstash.py notifications.py VERSION ./
 COPY --chown=foodstash:foodstash static ./static
 USER foodstash
 VOLUME ["/data"]

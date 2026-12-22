@@ -1,6 +1,7 @@
 **
 !Dockerfile
 !foodstash.py
+!notifications.py
 !VERSION
 !static/
 !static/**

@@ -16,6 +16,7 @@ dialog{border:1px solid var(--line);border-radius:20px;max-width:620px;width:cal
 @media(max-width:480px){.header-actions{width:100%}.tablet-mode main{padding:14px}.tablet-mode .page-header{gap:16px}.tablet-mode .header-actions{display:grid;grid-template-columns:1fr}.tablet-mode .stats p{font-size:12px}.tablet-mode .filter{font-size:14px}.tablet-mode #item-form{padding:16px}.tablet-mode .form-row>div:first-child{flex-basis:100%}.tablet-mode .quantity-field{width:180px}}
 
 .theme-settings{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:0 28px 28px;color:#405745;font-size:13px;font-weight:650}
+.notification-settings{padding:0 28px 28px}.notification-settings form{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 24px}.notification-settings input,.notification-settings select{max-width:100%;padding:8px}.notification-settings p{line-height:1.5}
 .theme-options{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid #cad6c9;border-radius:10px;background:#eef3eb}
 .theme-option{min-height:44px;padding:0 14px;background:transparent;color:#36513e}
 .theme-option[aria-pressed="true"]{background:#fff;box-shadow:0 1px 5px #21342530;color:#174e3c}

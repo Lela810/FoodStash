@@ -7,6 +7,15 @@ services:
       - "${FOODSTASH_BIND:-127.0.0.1}:8080:8080"
     volumes:
       - inventory:/data
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      FOODSTASH_SMTP_HOST: ${FOODSTASH_SMTP_HOST:-}
+      FOODSTASH_SMTP_PORT: ${FOODSTASH_SMTP_PORT:-587}
+      FOODSTASH_SMTP_SECURITY: ${FOODSTASH_SMTP_SECURITY:-starttls}
+      FOODSTASH_SMTP_USERNAME: ${FOODSTASH_SMTP_USERNAME:-}
+      FOODSTASH_SMTP_PASSWORD_FILE: ${FOODSTASH_SMTP_PASSWORD_FILE:-}
+      FOODSTASH_SMTP_PASSWORD: ${FOODSTASH_SMTP_PASSWORD:-}
+      FOODSTASH_SMTP_SENDER: ${FOODSTASH_SMTP_SENDER:-}
     restart: unless-stopped
     init: true
     security_opt:

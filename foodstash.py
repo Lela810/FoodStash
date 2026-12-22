@@ -8,10 +8,13 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import smtplib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
+
+import notifications
 
 ROOT = Path(__file__).resolve().parent
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
@@ -100,6 +103,7 @@ class Inventory:
                 db.execute("ALTER TABLE items ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
             if "package_size" not in columns:
                 db.execute("ALTER TABLE items ADD COLUMN package_size TEXT NOT NULL DEFAULT ''")
+            notifications.setup(db)
 
     @contextmanager
     def connect(self):
@@ -131,27 +135,38 @@ class Inventory:
                 if quantity > 9999:
                     raise ValidationError("The existing batch cannot exceed 9999 items.")
                 db.execute("UPDATE items SET quantity=? WHERE id=?", (quantity, existing["id"]))
+                notifications.refresh_stock(db)
                 return dict(db.execute("SELECT * FROM items WHERE id=?", (existing["id"],)).fetchone())
             cursor = db.execute("""
                 INSERT INTO items (name,barcode,expires_on,quantity,location,notes,image_url,package_size)
                 VALUES (:name,:barcode,:expires_on,:quantity,:location,:notes,:image_url,:package_size)
             """, item)
+            notifications.refresh_stock(db)
             return dict(db.execute("SELECT * FROM items WHERE id=?", (cursor.lastrowid,)).fetchone())
 
     def update(self, item_id, data):
         item = validate_item(data)
         item["id"] = item_id
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("SELECT barcode FROM items WHERE id=?", (item_id,)).fetchone()
             cursor = db.execute("""
                 UPDATE items SET name=:name,barcode=:barcode,expires_on=:expires_on,
                 quantity=:quantity,location=:location,notes=:notes,image_url=:image_url,
                 package_size=:package_size WHERE id=:id
             """, item)
+            if previous and not previous["barcode"] and item["barcode"]:
+                db.execute("DELETE FROM low_stock WHERE product_key=?", (f"batch:{item_id}",))
+            notifications.refresh_stock(db)
             return bool(cursor.rowcount)
 
     def delete(self, item_id):
         with self.connect() as db:
-            return bool(db.execute("DELETE FROM items WHERE id=?", (item_id,)).rowcount)
+            db.execute("BEGIN IMMEDIATE")
+            result = bool(db.execute("DELETE FROM items WHERE id=?", (item_id,)).rowcount)
+            notifications.refresh_stock(db)
+            db.execute("DELETE FROM low_stock WHERE product_key=?", (f"batch:{item_id}",))
+            return result
 
     def consume(self, item_id):
         with self.connect() as db:
@@ -164,6 +179,9 @@ class Inventory:
                 db.execute("DELETE FROM items WHERE id=?", (item_id,))
             else:
                 db.execute("UPDATE items SET quantity=quantity-1 WHERE id=?", (item_id,))
+            notifications.refresh_stock(db)
+            if row["quantity"] == 1:
+                db.execute("DELETE FROM low_stock WHERE product_key=?", (f"batch:{item_id}",))
             return True
 
 
@@ -291,7 +309,7 @@ def lookup_product(barcode):
         raise LookupUnavailable("Could not read the product database. Enter the product manually or retry.") from exc
 
 
-def make_handler(inventory):
+def make_handler(inventory, smtp=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "FoodStash"
 
@@ -339,6 +357,14 @@ def make_handler(inventory):
                     return self.send_json(200, {"status": "ok", "version": VERSION})
                 if path == "/api/items":
                     return self.send_json(200, {"items": inventory.list()})
+                if path == "/api/notifications":
+                    with inventory.connect() as db:
+                        settings = notifications.get_settings(db)
+                        products = [dict(row) for row in db.execute(
+                            "SELECT product_key, enabled, threshold FROM low_stock ORDER BY product_key")]
+                    return self.send_json(200, {"settings": settings, "products": products,
+                                                "smtp_configured": bool(smtp and smtp.configured),
+                                                "smtp_security": smtp.security if smtp and smtp.configured else None})
                 if path == "/api/product-search":
                     query = parse_qs(urlsplit(self.path).query).get("q", [""])[0]
                     return self.send_json(200, {"products": search_products(query)})
@@ -346,6 +372,7 @@ def make_handler(inventory):
                     return self.send_json(200, {"product": lookup_product(path.removeprefix("/api/products/"))})
                 assets = {"/": ("index.html", "text/html; charset=utf-8"),
                           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                          "/notifications-ui.js": ("notifications-ui.js", "text/javascript; charset=utf-8"),
                           "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
                           "/styles.css": ("styles.css", "text/css; charset=utf-8")}
                 if path in assets:
@@ -353,6 +380,33 @@ def make_handler(inventory):
                     return self.send_bytes(200, (ROOT / "static" / filename).read_bytes(), content_type)
             elif self.command in ("POST", "PATCH", "DELETE"):
                 data = self.read_json()
+                if path == "/api/notifications" and self.command == "POST":
+                    with inventory.connect() as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        notifications.save_settings(db, data)
+                    return self.send_json(200, {"ok": True})
+                if path == "/api/notifications/low-stock" and self.command == "POST":
+                    if not isinstance(data, dict) or set(data) != {"product_key", "enabled", "threshold"}:
+                        raise notifications.NotificationError("Invalid low-stock settings.")
+                    with inventory.connect() as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        notifications.set_low_stock(db, data["product_key"],
+                                                    {"enabled": data["enabled"], "threshold": data["threshold"]})
+                    return self.send_json(200, {"ok": True})
+                if path == "/api/notifications/test" and self.command == "POST":
+                    if data != {}:
+                        raise notifications.NotificationError("Invalid test request.")
+                    with inventory.connect() as db:
+                        recipients = notifications.addresses(notifications.get_settings(db)["recipients"])
+                    if not recipients:
+                        raise notifications.NotificationError("Add notification recipients first.")
+                    if not smtp or not smtp.configured:
+                        raise notifications.NotificationError("SMTP is not configured on the server.")
+                    try:
+                        smtp.send(recipients, "FoodStash test email", "FoodStash email notifications are configured.\n")
+                    except (OSError, smtplib.SMTPException):
+                        return self.send_json(502, {"error": "Test email failed. Check server SMTP configuration."})
+                    return self.send_json(200, {"ok": True})
                 if path == "/api/items" and self.command == "POST":
                     return self.send_json(201, {"item": inventory.add(data)})
                 match = re.fullmatch(r"/api/items/([1-9][0-9]{0,17})(/consume)?", path)
@@ -375,6 +429,8 @@ def make_handler(inventory):
                 self.dispatch()
             except ValidationError as exc:
                 self.send_json(400, {"error": str(exc)})
+            except notifications.NotificationError as exc:
+                self.send_json(400, {"error": str(exc)})
             except LookupUnavailable as exc:
                 self.send_json(502, {"error": str(exc)})
             except (sqlite3.Error, OSError):
@@ -395,16 +451,20 @@ def make_handler(inventory):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     inventory = Inventory(os.environ.get("FOODSTASH_DB", str(ROOT / "data" / "foodstash.db")))
+    smtp = notifications.SMTPConfig()
+    worker = notifications.Worker(inventory, smtp)
     server = ThreadingHTTPServer(
         (os.environ.get("FOODSTASH_HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))),
-        make_handler(inventory),
+        make_handler(inventory, smtp),
     )
+    worker.start()
     LOG.info("FoodStash %s listening on %s:%s", VERSION, *server.server_address)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        worker.stop()
         server.server_close()
 
 

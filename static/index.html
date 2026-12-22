@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/theme.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/notifications-ui.js" defer></script>
 </head>
 <body>
   <aside class="sidebar">
@@ -44,6 +45,33 @@
           </div>
           <p id="expiry-settings-status" role="status" aria-live="polite"></p>
         </div>
+      </div>
+      <div class="notification-settings typing-only">
+        <h2>Email notifications</h2>
+        <p><strong>Security:</strong> FoodStash has no login or HTTPS. Anyone who can reach it can change recipients and send test emails. Use only on a trusted network or behind an authenticated HTTPS proxy. SMTP server credentials are configured by the server administrator, not in this page.</p>
+        <p id="smtp-status" role="status"></p>
+        <form id="notification-form">
+          <label for="notification-recipients">Recipients (comma separated)</label>
+          <input id="notification-recipients" maxlength="2000" placeholder="you@example.com">
+          <label><input id="notification-enabled" type="checkbox"> Daily expiry reminders</label>
+          <label for="notification-time">Local server time</label>
+          <input id="notification-time" type="time" required>
+          <label for="notification-days">Days before expiry</label>
+          <input id="notification-days" type="number" min="0" max="365" required>
+          <button type="submit" class="primary">Save notifications</button>
+          <button id="notification-test" type="button" class="secondary">Send test email</button>
+        </form>
+        <h3>Low-stock alerts</h3>
+        <p>Alerts use the recipients above. Barcode products total all batches; manual products are individual batches.</p>
+        <form id="low-stock-form">
+          <label for="low-stock-product">Product</label>
+          <select id="low-stock-product" required></select>
+          <label><input id="low-stock-enabled" type="checkbox"> Enable low-stock alert</label>
+          <label for="low-stock-threshold">Alert at or below quantity</label>
+          <input id="low-stock-threshold" type="number" min="0" max="9999" required>
+          <button type="submit" class="primary">Save product alert</button>
+        </form>
+        <p id="notification-status" role="status" aria-live="polite"></p>
       </div>
     </section>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>

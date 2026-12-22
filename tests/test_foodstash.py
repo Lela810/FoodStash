@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 import tempfile
 import sqlite3
+import smtplib
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -341,6 +342,25 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(200, self.request(f"/api/items/{key}", "DELETE", {})[0])
         self.assertEqual(404, self.request(f"/api/items/{key}", "PATCH", item())[0])
         self.assertEqual([], self.request("/api/items")[1]["items"])
+
+    def test_notification_settings_are_persistent_redacted_and_testable(self):
+        smtp = Mock(configured=True, security="starttls", password="private-password")
+        self.server.RequestHandlerClass = foodstash.make_handler(self.stock, smtp)
+        settings = {"enabled": True, "recipients": "user@example.com", "time": "10:30", "lead_days": 5}
+        self.assertEqual(200, self.request("/api/notifications", "POST", settings)[0])
+        status, response = self.request("/api/notifications")
+        self.assertEqual(200, status)
+        self.assertEqual(settings, response["settings"])
+        self.assertNotIn("private-password", json.dumps(response))
+        self.assertEqual(200, self.request("/api/notifications/test", "POST", {})[0])
+        smtp.send.assert_called_once()
+        smtp.send.side_effect = smtplib.SMTPException("private-password")
+        status, response = self.request("/api/notifications/test", "POST", {})
+        self.assertEqual(502, status)
+        self.assertNotIn("private-password", json.dumps(response))
+        self.assertEqual(settings, self.request("/api/notifications")[1]["settings"])
+        self.assertEqual(400, self.request("/api/notifications", "POST", {**settings, "time": "25:00"})[0])
+        self.assertEqual(settings, self.request("/api/notifications")[1]["settings"])
 
     def test_http_add_merges_and_rejects_batch_overflow(self):
         first = self.request("/api/items", "POST", item(quantity=9998))[1]["item"]
