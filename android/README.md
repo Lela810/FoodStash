@@ -19,7 +19,7 @@ repository root. Dependencies require network access on the first build.
 The **Android debug APK** workflow runs on pushes to
 `lela810-foodstash-android-app` and pull requests targeting that branch. It uses
 JDK 17 and Gradle 8.9 (this project does not include a Gradle wrapper), runs the
-debug unit tests, and builds the debug APK.
+debug unit tests and lint checks, and builds the debug APK.
 
 1. Open the repository's **Actions** tab and select **Android debug APK**.
 2. Open a successful run for the desired branch and commit.

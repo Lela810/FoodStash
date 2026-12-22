@@ -2,6 +2,11 @@ package com.foodstash.android
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.ViewGroup
@@ -41,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private var busy = false
     private var base = ""
     private var items: List<Item> = emptyList()
+    private var inventoryLoaded = false
     private lateinit var root: LinearLayout
     private lateinit var status: TextView
     private val scanBack = object : OnBackPressedCallback(false) {
@@ -66,26 +72,88 @@ class MainActivity : ComponentActivity() {
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private val green = Color.rgb(22, 91, 70)
+    private val ink = Color.rgb(35, 60, 50)
+    private val muted = Color.rgb(79, 102, 85)
+    private val canvas = Color.rgb(247, 248, 244)
+    private val line = Color.rgb(220, 229, 218)
+
+    private fun rounded(color: Int, radius: Int = 14, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
     private fun column() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        setPadding(dp(20), dp(16), dp(20), dp(16))
     }
     private fun screen(title: String): LinearLayout {
-        root = column().apply { fitsSystemWindows = true }
+        root = column().apply {
+            fitsSystemWindows = true
+            setBackgroundColor(canvas)
+        }
         setContentView(root)
-        root.addView(TextView(this).apply { text = title; textSize = 25f })
+        root.addView(TextView(this).apply {
+            text = "FOODSTASH  /  YOUR PANTRY"
+            textSize = 11f
+            letterSpacing = 0.1f
+            setTextColor(green)
+            setTypeface(null, Typeface.BOLD)
+        })
+        root.addView(TextView(this).apply {
+            text = title
+            textSize = 30f
+            setTextColor(ink)
+            typeface = Typeface.create("serif", Typeface.NORMAL)
+            setPadding(0, dp(8), 0, dp(4))
+        })
         return root
     }
     private fun label(text: String, size: Float = 16f) = TextView(this).apply {
-        this.text = text; textSize = size; setPadding(0, dp(8), 0, dp(8))
-    }
-    private fun button(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
+        textSize = size
+        setTextColor(muted)
+        setLineSpacing(dp(2).toFloat(), 1f)
+        setPadding(0, dp(6), 0, dp(6))
+    }
+    private fun button(text: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
+        this.text = text
+        setAllCaps(false)
+        textSize = 14f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(if (primary) Color.WHITE else green)
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(12), 0, dp(12), 0)
+        background = RippleDrawable(
+            ColorStateList.valueOf(if (primary) Color.rgb(90, 150, 124) else line),
+            rounded(if (primary) green else Color.WHITE, 10, if (primary) null else line), null
+        )
         setOnClickListener { if (busy) toast("Please wait for the current request.") else action() }
     }
     private fun input(hintText: String, value: String = "", numeric: Boolean = false) = EditText(this).apply {
         hint = hintText; setText(value); setSingleLine(true)
         if (numeric) inputType = InputType.TYPE_CLASS_NUMBER
+        textSize = 16f
+        setTextColor(ink)
+        setHintTextColor(Color.rgb(91, 110, 97))
+        minHeight = dp(52)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = rounded(Color.WHITE, 10, line)
+    }
+    private fun space(height: Int) = android.view.View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(1, dp(height))
+    }
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = rounded(Color.WHITE, 16, line)
+    }
+    private fun rowButton(row: LinearLayout, text: String, primary: Boolean = false, action: () -> Unit) {
+        val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        if (row.childCount > 0) params.marginStart = dp(8)
+        row.addView(button(text, primary, action), params)
     }
     private fun <T> request(mutation: Boolean = false, action: () -> T, done: (T) -> Unit) {
         if (busy) { toast("Please wait for the current request."); return }
@@ -116,21 +184,34 @@ class MainActivity : ComponentActivity() {
     private fun showSetup() {
         stopScanner()
         val layout = screen("Connect to FoodStash")
-        layout.addView(label("Enter the server origin, including its port. Use HTTPS on untrusted networks."))
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(label("Your pantry, wherever you are.", 18f))
+        content.addView(space(12))
+        val panel = card()
+        content.addView(panel)
         val address = input("http://192.168.1.10:8080", base).apply {
+            id = android.view.View.generateViewId()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
-        layout.addView(address)
-        layout.addView(label("HTTP is unencrypted. FoodStash has no built-in authentication; do not expose it directly to the Internet."))
+        panel.addView(label("SERVER ADDRESS", 12f).apply {
+            setTypeface(null, Typeface.BOLD); setTextColor(green); labelFor = address.id
+        })
+        panel.addView(label("Enter the server origin, including its port. Use HTTPS on untrusted networks.", 14f))
+        panel.addView(address)
+        panel.addView(label("HTTP is unencrypted. FoodStash has no built-in authentication; do not expose it directly to the Internet.", 14f))
         status = label("")
-        layout.addView(status)
-        layout.addView(button("Connect") {
+        status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        panel.addView(status)
+        panel.addView(button("Connect", true) {
             val url = try { Contracts.serverUrl(address.text.toString()) } catch (e: IllegalArgumentException) {
                 status.text = e.message; return@button
             }
             fun connect() {
                 request(action = { FoodStashApi(url).health() }) { version ->
-                    if (base != url) items = emptyList()
+                    if (base != url) { items = emptyList(); inventoryLoaded = false }
                     base = url
                     getPreferences(MODE_PRIVATE).edit().putString("server", base).apply()
                     showInventoryAndRefresh()
@@ -143,7 +224,10 @@ class MainActivity : ComponentActivity() {
                     .setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> connect() }.show()
             } else connect()
         })
-        if (base.isNotEmpty()) layout.addView(button("Back") { showInventory() })
+        if (base.isNotEmpty()) {
+            content.addView(space(8))
+            content.addView(button("Back to pantry") { showInventory() })
+        }
     }
 
     private fun showInventoryAndRefresh() {
@@ -153,50 +237,73 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         request(action = { FoodStashApi(base).items() }) {
             items = it
+            inventoryLoaded = true
             showInventory()
             status.text = "Connected to $base"
         }
     }
     private fun showInventory() {
-        val layout = screen("FoodStash")
-        status = label("Server: $base", 14f)
-        layout.addView(status)
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun action(text: String, onClick: () -> Unit) {
-            actions.addView(button(text, onClick), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val layout = screen("Your pantry")
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list)
+        layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        list.addView(label("Keep track of what you have, one batch at a time.", 15f))
+        status = label("Server: $base", 13f).apply {
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        action("Scan") {
+        list.addView(status)
+        list.addView(space(8))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rowButton(actions, "Scan barcode", true) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) showScanner()
             else permission.launch(Manifest.permission.CAMERA)
         }
-        action("Add") { editItem(null) }
-        action("Refresh") { refresh() }
-        layout.addView(actions)
-        layout.addView(button("Change server") { showSetup() })
-        val scroll = ScrollView(this)
-        val list = column()
-        scroll.addView(list)
-        layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (items.isEmpty()) list.addView(label("No batches to display. Add an item or refresh."))
+        rowButton(actions, "Add batch") { editItem(null) }
+        list.addView(actions)
+        list.addView(space(8))
+        val secondaryActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rowButton(secondaryActions, "Refresh") { refresh() }
+        rowButton(secondaryActions, "Change server") { showSetup() }
+        list.addView(secondaryActions)
+        list.addView(space(20))
+        list.addView(label("INVENTORY", 12f).apply { setTextColor(green); setTypeface(null, Typeface.BOLD); letterSpacing = 0.08f })
+        if (items.isEmpty()) {
+            val empty = card()
+            empty.addView(label(if (inventoryLoaded) "Your pantry is empty" else "Your pantry is ready", 20f).apply {
+                setTextColor(ink); typeface = Typeface.create("serif", Typeface.NORMAL)
+            })
+            empty.addView(label(if (inventoryLoaded) "Scan a barcode or add a batch to get started."
+                else "Refresh to load your inventory, or add a batch.", 14f))
+            list.addView(empty)
+        }
         items.forEach { item ->
-            list.addView(label("${item.name}\nExpires ${item.expiresOn}  ·  Quantity ${item.quantity}" +
-                if (item.location.isNotBlank()) "  ·  ${item.location}" else "", 17f))
+            val itemCard = card()
+            list.addView(itemCard)
+            list.addView(space(10))
+            itemCard.addView(label(item.name, 19f).apply { setTextColor(ink); setTypeface(null, Typeface.BOLD) })
+            itemCard.addView(label("Expires ${item.expiresOn}  ·  Quantity ${item.quantity}" +
+                if (item.location.isNotBlank()) "  ·  ${item.location}" else "", 14f))
+            itemCard.addView(space(8))
             val row = LinearLayout(this)
-            row.addView(button("Remove 1") {
+            rowButton(row, "Remove 1", true) {
                 request(mutation = true, action = { FoodStashApi(base).consume(item.id) }) {
                     status.text = "Removed one item."
                     refresh()
                 }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(button("Edit") { editItem(item) }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(button("Delete") {
+            }
+            row.getChildAt(0).contentDescription = "Remove one ${item.name}"
+            rowButton(row, "Edit") { editItem(item) }
+            row.getChildAt(1).contentDescription = "Edit ${item.name}"
+            itemCard.addView(row)
+            itemCard.addView(space(8))
+            itemCard.addView(button("Delete batch") {
                 AlertDialog.Builder(this).setTitle("Delete batch?")
                     .setMessage("Delete all ${item.quantity} of ${item.name}, expiring ${item.expiresOn}?")
                     .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
                         request(mutation = true, action = { FoodStashApi(base).delete(item.id) }) { refresh() }
                     }.show()
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            list.addView(row)
+            }.apply { contentDescription = "Delete batch of ${item.name}" })
         }
     }
 
@@ -220,9 +327,20 @@ class MainActivity : ComponentActivity() {
         val notes = input("Notes (optional)", existing?.notes ?: "")
         var imageUrl = existing?.imageUrl ?: ""
         var imageBarcode = existing?.barcode ?: ""
-        val lookupStatus = label("")
-        form.addView(name); form.addView(barcode)
-        form.addView(button("Look up barcode") {
+        val lookupStatus = label("").apply {
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        fun field(title: String, view: EditText) {
+            view.id = android.view.View.generateViewId()
+            form.addView(label(title, 13f).apply {
+                setTextColor(ink); setTypeface(null, Typeface.BOLD); labelFor = view.id
+            })
+            form.addView(view)
+            form.addView(space(6))
+        }
+        field("Product name", name)
+        field("Barcode (optional)", barcode)
+        val lookupButton = button("Look up barcode") {
             val code = barcode.text.toString().trim()
             if (!Contracts.lookupBarcode(code)) {
                 lookupStatus.text = "Lookup supports 8, 12, 13 or 14 digit food barcodes."
@@ -243,9 +361,13 @@ class MainActivity : ComponentActivity() {
                         .filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Product found." }
                 }
             }
-        })
+        }
+        form.addView(lookupButton)
         form.addView(lookupStatus)
-        form.addView(date); form.addView(quantity); form.addView(location); form.addView(notes)
+        field("Expiry date", date)
+        field("Quantity", quantity)
+        field("Location (optional)", location)
+        field("Notes (optional)", notes)
         val scroll = ScrollView(this).apply { addView(form) }
         val dialog = AlertDialog.Builder(this).setTitle(if (existing == null) "Add batch" else "Edit batch")
             .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
@@ -265,7 +387,7 @@ class MainActivity : ComponentActivity() {
                     refresh()
                 }
             }
-            if (scanned.isNotEmpty()) form.getChildAt(2).performClick()
+            if (scanned.isNotEmpty()) lookupButton.performClick()
         }
         dialog.show()
     }
@@ -279,9 +401,13 @@ class MainActivity : ComponentActivity() {
         val activeScanner = BarcodeScanning.getClient()
         scanner = activeScanner
         val layout = screen("Scan a food barcode")
-        layout.addView(label("Point the camera at an EAN or UPC barcode."))
-        val preview = PreviewView(this)
+        layout.addView(label("Point the camera at an EAN or UPC barcode. Hold steady while we look it up.", 15f))
+        val preview = PreviewView(this).apply {
+            contentDescription = "Camera preview for scanning a barcode"
+            setBackgroundColor(ink)
+        }
         layout.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+        layout.addView(space(12))
         layout.addView(button("Cancel") { stopScanner(); showInventory() })
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({

@@ -6,7 +6,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="FoodStash"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.FoodStash"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
