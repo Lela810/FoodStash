@@ -1,6 +1,6 @@
 # FoodStash
 
-Current release: **v0.3.0**
+Current release: **v0.4.0**
 
 Your cellar, in order. A small, self-hosted web app for scanning food reserves, recording expiry dates on a touchscreen, and knowing what to use next.
 
@@ -70,7 +70,7 @@ After a new release workflow succeeds, the moving `latest` image and the exact v
 
 ```text
 ghcr.io/lela810/foodstash:latest
-ghcr.io/lela810/foodstash:0.3.0
+ghcr.io/lela810/foodstash:0.4.0
 ```
 
 No image is published merely by committing this source. From this checkout, use the registry image instead of building:

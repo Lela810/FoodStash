@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 - 2026-12-22
+
+- Add configurable SMTP expiry reminders and low-stock notifications.
+- Suggest products from existing inventory and Open Food Facts during desktop entry.
+- Capture package sizes and group inventory by product and expiry.
+- Add desktop appearance settings, configurable default expiry and relative date controls.
+- Simplify navigation and improve tablet notifications.
+
 ## 0.3.0 - 2026-12-22
 
 - Publish a moving latest container tag alongside each versioned release.
