@@ -230,7 +230,7 @@ class MainActivity : ComponentActivity() {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
                     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Invalid image")
-                    val options = BitmapFactory.Options()
+                    val options = BitmapFactory.Options().apply { inSampleSize = 1 }
                     while (bounds.outWidth / options.inSampleSize > 512 || bounds.outHeight / options.inSampleSize > 512)
                         options.inSampleSize *= 2
                     BitmapFactory.decodeByteArray(data, 0, data.size, options) ?: throw IOException("Invalid image")

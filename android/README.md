@@ -11,8 +11,10 @@ Open the `android` directory as an Android Studio project. Install JDK 17,
 Android SDK Platform 35, and Gradle 8.9. Configure Android Studio to use that
 Gradle installation and sync the project, then run the `app` configuration
 on an Android 7.0 (API 24) or later device. From a shell with Gradle installed,
-run `gradle -p android :app:testDebugUnitTest :app:assembleDebug` from the
+run `gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` from the
 repository root. Dependencies require network access on the first build.
+Robolectric launch tests cover first-run setup, a saved server with dark appearance,
+and loading a saved pantry with a product image on API 24, 28, and 35.
 
 ## Download a test APK from GitHub
 
