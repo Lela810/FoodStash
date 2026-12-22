@@ -61,6 +61,7 @@ async function main() {
   const location = { href: "http://localhost/?tablet=1" };
   let product = { name: "Scanner test food", image_url: "", brand: "", size: "500 g" };
   let lookups = 0;
+  const searches = [];
   let stock = [];
   let failInventory = false;
   let failMutation = false;
@@ -104,6 +105,9 @@ async function main() {
       }
     },
     fetch: async (url, options = {}) => {
+      if (url.startsWith("/api/product-search?")) {
+        return new Promise((resolve, reject) => searches.push({ url, resolve, reject }));
+      }
       if (url.startsWith("/api/products/")) lookups++;
       const mutating = options.method && options.method !== "GET";
       if (mutating && options.body) lastSaved = JSON.parse(options.body);
@@ -350,6 +354,55 @@ async function main() {
   assert.equal(element("#stat-total").textContent, 7);
   assert.equal(element("#stat-batches").textContent, 4);
   assert.equal(groups[0].children[1].querySelector(".product-meta").textContent, "No shelf assigned \u00b7 12345678");
+  element("#tablet-mode").handlers.click();
+  vm.runInContext("openForm()", context);
+  const typeName = (value) => { element("#name").value = value; element("#name").handlers.input(); };
+  const fireSearch = () => {
+    const timer = [...timeouts.entries()].find(([, value]) => value.ms === 350);
+    assert.ok(timer, "Name search is debounced");
+    timeouts.delete(timer[0]);
+    timer[1].callback();
+  };
+  typeName("R");
+  assert.equal(searches.length, 0, "Short queries never request OFF");
+  assert.equal([...timeouts.values()].some(value => value.ms === 350), false);
+  typeName("Rice");
+  assert.equal(element("#suggestion-list").children.length, 3, "Local products retain distinct barcode identities");
+  assert.equal(element("#barcode").value, "", "Typing alone does not select a barcode");
+  fireSearch();
+  typeName("Milk");
+  fireSearch();
+  searches[1].resolve({ok:true, json:async () => ({products:[{name:"Milk - Farm", barcode:"99999999", size:"1 L", image_url:""}]})});
+  await settle();
+  searches[0].resolve({ok:true, json:async () => ({products:[{name:"Stale rice", barcode:"11111111"}]})});
+  await settle();
+  assert.match(element("#suggestion-list").children[0].textContent, /Milk - Farm/);
+  element("#suggestion-list").children[0].handlers.click();
+  assert.equal(element("#barcode").value, "99999999");
+  assert.equal(element("#package_size").value, "1 L");
+  assert.equal(element("#name").value, "Milk - Farm");
+  typeName("Milk edit");
+  assert.equal(element("#barcode").value, "99999999", "Editing a title preserves its selected barcode");
+  fireSearch();
+  searches[2].reject(new Error("Offline"));
+  await settle();
+  assert.match(element("#suggestion-status").textContent, /Offline.*manually/);
+  typeName("Nothing");
+  fireSearch();
+  searches[3].resolve({ok:true, json:async () => ({products:[]})});
+  await settle();
+  assert.match(element("#suggestion-status").textContent, /No recommendations/);
+  typeName("Rice");
+  fireSearch();
+  element("#suggestion-list").children[0].handlers.click();
+  assert.equal(element("#barcode").value, "12345678");
+  assert.equal(element("#existing-expiry-options").children.length, 2);
+  searches[4].resolve({ok:true, json:async () => ({products:[{name:"Late", barcode:"22222222"}]})});
+  await settle();
+  assert.equal(element("#name").value, "Rice", "Late search cannot replace a selected item");
+  assert.equal(element("#suggestion-list").children.length, 0);
+  element("#item-dialog").close();
+  element("#tablet-mode").handlers.click();
   vm.runInContext('items[0].package_size = "500 g"; render()', context);
   assert.match(element("#inventory").children[0].children[1].querySelector(".product-meta").textContent, /500 g/);
   assert.match(html, /id="nav-settings"/);

@@ -8,6 +8,9 @@ let items = [];
 let filter = "all";
 let editingId = null;
 let lookupController = null;
+let suggestionController = null;
+let suggestionTimer = null;
+let suggestionSequence = 0;
 let saving = false;
 let loadSequence = 0;
 let tabletMode = new URL(location.href).searchParams.get("tablet") === "1";
@@ -77,6 +80,7 @@ function showExistingExpiryDates(batches) {
 async function handleScan(barcode) {
   const sequence = ++scanSequence;
   cancelLookup();
+  cancelSuggestions();
   try {
     await loadItems();
     if (sequence !== scanSequence || mutationBusy || saving) return;
@@ -88,7 +92,6 @@ async function handleScan(barcode) {
     $("#scan-title").textContent = scanProduct.name;
     showImage($("#scan-image"), scanProduct.image_url, scanProduct.name);
     $("#scan-photo-source").hidden = !scanProduct.image_url;
-    $("#scan-photo-source").href = `https://ch.openfoodfacts.org/product/${encodeURIComponent(barcode)}`;
     $("#scan-summary").textContent = `${matches.reduce((total, item) => total + item.quantity, 0)} in stock across ${matches.length} batches.`;
     $("#scan-batch").textContent = `Remove 1 from the earliest-expiring batch: ${dateFormat.format(new Date(`${scanProduct.expires_on}T12:00:00`))}${scanProduct.package_size ? ` \u00b7 ${scanProduct.package_size}` : ""}${scanProduct.location ? ` \u00b7 ${scanProduct.location}` : ""} \u00b7 ${scanProduct.quantity} in this batch.`;
     $("#scan-error").hidden = true;
@@ -151,6 +154,7 @@ function applyTabletMode() {
 }
 
 function setTabletMode(enabled) {
+  cancelSuggestions();
   clearTabletToast();
   if (enabled && !$("#notice").classList.contains("error")) notice("");
   tabletMode = enabled;
@@ -321,7 +325,6 @@ function setProductPhoto(url, name = "", barcode = "") {
   $("#product-photo").hidden = !url;
   $("#lookup-image").replaceChildren();
   if (!url) return;
-  $("#photo-source").href = `https://ch.openfoodfacts.org/product/${encodeURIComponent(barcode)}`;
   showImage($("#lookup-image"), url, name, () => {
     $("#lookup-status").textContent += " Photo could not load; you can still save the product.";
   });
@@ -362,10 +365,7 @@ function render() {
       row.querySelector("h3").textContent = item.name;
       showImage(row.querySelector(".product-icon"), item.image_url, item.name);
       if (item.image_url) {
-        const source = document.createElement("a");
-        source.href = `https://ch.openfoodfacts.org/product/${encodeURIComponent(item.barcode)}`;
-        source.target = "_blank";
-        source.rel = "noopener noreferrer";
+        const source = document.createElement("span");
         source.className = "image-credit";
         source.textContent = "Photo: Open Food Facts (CC BY-SA)";
         row.querySelector(".product-info").append(source);
@@ -447,8 +447,83 @@ function cancelLookup() {
   $("#lookup").disabled = false;
 }
 
+function cancelSuggestions() {
+  ++suggestionSequence;
+  if (suggestionTimer !== null) clearTimeout(suggestionTimer);
+  suggestionTimer = null;
+  if (suggestionController) suggestionController.abort();
+  suggestionController = null;
+  $("#suggestion-list").replaceChildren();
+  $("#suggestion-status").textContent = "";
+}
+
+function selectSuggestion(product) {
+  cancelSuggestions();
+  cancelLookup();
+  $("#name").value = product.name;
+  $("#barcode").value = product.barcode || "";
+  $("#package_size").value = product.size || product.package_size || "";
+  setProductPhoto(product.image_url || "", product.name, product.barcode || "");
+  showExistingExpiryDates(product.barcode ? items.filter((item) => item.barcode === product.barcode) : []);
+  $("#lookup-status").textContent = "Product selected. Check the details before saving.";
+  updateSaveState();
+  $("#expires_on").focus();
+}
+
+function showSuggestions(local, remote) {
+  const list = $("#suggestion-list");
+  list.replaceChildren();
+  for (const [product, source] of [...local.map((p) => [p, "In your inventory"]),
+    ...remote.map((p) => [p, "Open Food Facts"])].slice(0, 6)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "suggestion";
+    button.textContent = [product.name, product.size || product.package_size, product.barcode, source].filter(Boolean).join(" \u00b7 ");
+    button.addEventListener("click", () => selectSuggestion(product));
+    list.append(button);
+  }
+}
+
+function suggestNames() {
+  cancelSuggestions();
+  cancelLookup();
+  const query = $("#name").value.trim();
+  if (tabletMode || query.length < 2) return;
+  const seen = new Set();
+  const local = items.filter((item) => {
+    const key = item.barcode ? `barcode:${item.barcode}` : `batch:${item.id}`;
+    if (!item.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 3);
+  showSuggestions(local, []);
+  $("#suggestion-status").textContent = "Searching Open Food Facts...";
+  const sequence = suggestionSequence;
+  suggestionTimer = setTimeout(async () => {
+    suggestionTimer = null;
+    const controller = new AbortController();
+    suggestionController = controller;
+    try {
+      const response = await fetch(`/api/product-search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Product search failed.");
+      if (sequence !== suggestionSequence || controller.signal.aborted) return;
+      const remote = data.products.filter((product) => !seen.has(`barcode:${product.barcode}`));
+      showSuggestions(local, remote);
+      $("#suggestion-status").textContent = local.length || remote.length ? "Select a recommendation, or continue typing." : "No recommendations found. Enter the name manually.";
+    } catch (error) {
+      if (sequence === suggestionSequence && error.name !== "AbortError") {
+        $("#suggestion-status").textContent = `${error.message} You can still enter the name manually.`;
+      }
+    } finally {
+      if (suggestionController === controller) suggestionController = null;
+    }
+  }, 350);
+}
+
 function openForm(item = null) {
   cancelLookup();
+  cancelSuggestions();
   form.reset();
   $("#expires_on").value = defaultExpiryDate();
   showExistingExpiryDates([]);
@@ -476,11 +551,13 @@ function openForm(item = null) {
 function closeForm() {
   if (saving) return;
   cancelLookup();
+  cancelSuggestions();
   dialog.close();
 }
 
 async function lookup() {
   cancelLookup();
+  cancelSuggestions();
   setProductPhoto("");
   const barcode = $("#barcode").value.trim();
   const known = tabletMode ? items.find((item) => item.barcode === barcode) : null;
@@ -512,6 +589,7 @@ async function lookup() {
         ? `Found on Open Food Facts Switzerland${product.brand ? ` \u00b7 ${product.brand}` : ""}${product.size ? ` \u00b7 ${product.size}` : ""}. Check the name against your label.${product.image_url ? "" : " No product photo available."}`
         : "Using this barcode's saved product details. Choose the expiry date and quantity.";
       setProductPhoto(product.image_url || "", product.name, barcode);
+      showExistingExpiryDates(items.filter((item) => item.barcode === barcode));
       if (!tabletMode) $("#expires_on").focus();
     } else {
       status.textContent = tabletMode
@@ -521,7 +599,7 @@ async function lookup() {
       if (!tabletMode) $("#name").focus();
     }
   } catch (error) {
-    if (error.name !== "AbortError") {
+    if (!controller.signal.aborted && error.name !== "AbortError") {
       if (tabletMode && known) {
         $("#name").value = known.name;
         $("#package_size").value = known.package_size || "";
@@ -571,6 +649,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (saving || (tabletMode && !$("#name").value.trim())) return;
   cancelLookup();
+  cancelSuggestions();
   saving = true;
   clearTabletToast();
   $("#save").disabled = true;
@@ -602,10 +681,13 @@ $("#barcode").addEventListener("keydown", (event) => {
 });
 $("#barcode").addEventListener("input", () => {
   cancelLookup();
+  cancelSuggestions();
+  showExistingExpiryDates([]);
   setProductPhoto("");
   $("#package_size").value = "";
   $("#lookup-status").textContent = "Barcode changed. Look up this product or enter its name manually.";
 });
+$("#name").addEventListener("input", suggestNames);
 $("#lookup").addEventListener("click", lookup);
 $("#open-add").addEventListener("click", () => openForm());
 $("#tablet-settings").addEventListener("click", () => showView(currentView === "settings" ? "inventory" : "settings"));
@@ -623,6 +705,7 @@ $("#cancel").addEventListener("click", closeForm);
 dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
 dialog.addEventListener("close", () => {
   cancelLookup();
+  cancelSuggestions();
   showView(currentView);
 });
 $("#quantity-minus").addEventListener("click", () => {

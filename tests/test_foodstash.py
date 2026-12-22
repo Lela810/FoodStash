@@ -50,6 +50,16 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(self.stock.delete(other_date["id"]))
         self.assertEqual(4, len(self.stock.list()))
 
+    def test_edit_and_consume_keep_similar_names_with_different_barcodes_separate(self):
+        first = self.stock.add(item(name="Rice - Farm", barcode="12345678"))
+        second = self.stock.add(item(name="Rice - Farm", barcode="87654321"))
+        self.stock.update(first["id"], item(name="Rice - New Farm", barcode="12345678"))
+        self.assertEqual(first["id"], self.stock.add(item(name="Rice", barcode="12345678"))["id"])
+        self.assertTrue(self.stock.consume(second["id"]))
+        self.assertTrue(self.stock.delete(first["id"]))
+        self.assertEqual([(second["id"], "87654321", 1)],
+                         [(row["id"], row["barcode"], row["quantity"]) for row in self.stock.list()])
+
     def test_concurrent_additions_merge_and_quantity_limit_is_atomic(self):
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(lambda _: self.stock.add(item(quantity=1)), range(16)))
@@ -143,6 +153,37 @@ class InventoryTests(unittest.TestCase):
 class LookupTests(unittest.TestCase):
     def response(self, payload):
         return io.BytesIO(json.dumps(payload).encode())
+
+    @patch("foodstash.urlopen")
+    def test_name_search_is_bounded_and_handles_missing_metadata(self, mocked):
+        image = "https://images.openfoodfacts.org/images/products/12345678/front.1.jpg"
+        mocked.return_value = self.response({"products": [
+            {"code": "12345678", "product_name": "Rice", "brands": "Farm", "quantity": "1 kg",
+             "image_url": image},
+            {"code": "12345678", "product_name": "Duplicate"},
+            {"product_name": "Uncoded", "image_url": image},
+            {"code": "../bad", "product_name": "Invalid"},
+            {"code": "87654321"},
+        ]})
+        results = foodstash.search_products("rice & milk")
+        self.assertEqual(["Rice - Farm", "Uncoded"], [result["name"] for result in results])
+        self.assertEqual(("12345678", "1 kg", image), tuple(results[0][key] for key in ("barcode", "size", "image_url")))
+        self.assertEqual(("", ""), (results[1]["barcode"], results[1]["image_url"]))
+        self.assertIn("search_terms=rice+%26+milk", mocked.call_args.args[0].full_url)
+
+    @patch("foodstash.urlopen")
+    def test_name_search_validation_and_service_errors(self, mocked):
+        for query in ("", "a", "x" * 161):
+            with self.assertRaises(foodstash.ValidationError):
+                foodstash.search_products(query)
+        mocked.assert_not_called()
+        for response in [b"{}", b"not json", b"x" * 512_001]:
+            mocked.return_value = io.BytesIO(response)
+            with self.assertRaises(foodstash.LookupUnavailable):
+                foodstash.search_products("rice")
+        mocked.side_effect = URLError("offline")
+        with self.assertRaises(foodstash.LookupUnavailable):
+            foodstash.search_products("rice")
 
     @patch("foodstash.urlopen")
     def test_found(self, mocked):
@@ -334,3 +375,11 @@ class HTTPTests(unittest.TestCase):
         lookup.side_effect = foodstash.LookupUnavailable("Offline. Enter manually.")
         self.assertEqual(502, self.request("/api/products/12345678")[0])
         self.assertEqual(201, self.request("/api/items", "POST", item(barcode=""))[0])
+
+    @patch("foodstash.search_products")
+    def test_name_search_endpoint(self, search):
+        search.return_value = [{"name": "Rice", "barcode": "12345678"}]
+        self.assertEqual("Rice", self.request("/api/product-search?q=rice")[1]["products"][0]["name"])
+        search.assert_called_once_with("rice")
+        search.side_effect = foodstash.LookupUnavailable("Offline")
+        self.assertEqual(502, self.request("/api/product-search?q=rice")[0])

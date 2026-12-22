@@ -10,7 +10,7 @@ import re
 import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -197,13 +197,68 @@ def product_size(product):
     return ""
 
 
+def product_details(product, barcode):
+    name = next((product.get(field) for field in
+                 ("product_name_de", "product_name_fr", "product_name_it", "product_name", "product_name_en")
+                 if isinstance(product.get(field), str) and product[field].strip()), None)
+    if not name:
+        return None
+    return {"barcode": barcode, "name": product_title(name, product.get("brands")),
+            "image_url": product_image(product),
+            "brand": product.get("brands") if isinstance(product.get("brands"), str) else "",
+            "size": product_size(product)}
+
+
+PRODUCT_FIELDS = ("code,product_name,product_name_de,product_name_fr,product_name_it,"
+                  "product_name_en,brands,quantity,product_quantity,product_quantity_unit,"
+                  "selected_images,image_front_url,image_url")
+
+
+def search_products(query):
+    if not isinstance(query, str) or not 2 <= len(query.strip()) <= 160:
+        raise ValidationError("Enter 2 to 160 characters to search products.")
+    params = urlencode({"search_terms": query.strip(), "search_simple": 1, "action": "process",
+                        "json": 1, "page_size": 8, "cc": "ch", "lc": "de", "fields": PRODUCT_FIELDS})
+    request = Request(f"https://ch.openfoodfacts.org/cgi/search.pl?{params}",
+                      headers={"User-Agent": f"FoodStash/{VERSION} (https://github.com/Lela810/FoodStash)"})
+    try:
+        with urlopen(request, timeout=8) as response:
+            raw = response.read(512_001)
+        if len(raw) > 512_000:
+            raise ValueError("Oversized product search response")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or not isinstance(payload.get("products"), list):
+            raise ValueError("Invalid product search response")
+        results, seen = [], set()
+        for product in payload["products"][:8]:
+            if not isinstance(product, dict):
+                continue
+            code = product.get("code", "")
+            if not isinstance(code, str) or (code and not re.fullmatch(r"[0-9]{4,32}", code)) or (code and code in seen):
+                continue
+            details = product_details(product, code)
+            if details:
+                if not code:
+                    details["image_url"] = ""
+                results.append(details)
+                if code:
+                    seen.add(code)
+            if len(results) == 5:
+                break
+        return results
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
+        LOG.warning("Product search failed: %s", exc)
+        raise LookupUnavailable("Product search is unavailable.") from exc
+
+
 def lookup_product(barcode):
     if not re.fullmatch(r"(?:[0-9]{8}|[0-9]{12,14})", barcode):
         raise ValidationError("Lookup supports 8, 12, 13 or 14 digit food barcodes. Other products can be entered manually.")
     request = Request(
         f"https://ch.openfoodfacts.org/api/v2/product/{barcode}.json"
-        "?cc=ch&lc=de&fields=code,product_name,product_name_de,product_name_fr,"
-        "product_name_it,product_name_en,brands,quantity,product_quantity,product_quantity_unit,selected_images,image_front_url,image_url",
+        f"?cc=ch&lc=de&fields={PRODUCT_FIELDS}",
         headers={"User-Agent": f"FoodStash/{VERSION} (https://github.com/Lela810/FoodStash)"},
     )
     try:
@@ -224,15 +279,7 @@ def lookup_product(barcode):
         if code is not None and (not isinstance(code, str) or not code.isdigit()
                                  or code.zfill(14) != barcode.zfill(14)):
             raise ValueError("Product response does not match the scanned barcode")
-        name = next((product.get(field) for field in
-                     ("product_name_de", "product_name_fr", "product_name_it", "product_name", "product_name_en")
-                     if isinstance(product.get(field), str) and product[field].strip()), None)
-        if not isinstance(name, str) or not name.strip():
-            return None
-        return {"barcode": barcode, "name": product_title(name, product.get("brands")),
-                "image_url": product_image(product),
-                "brand": product.get("brands") if isinstance(product.get("brands"), str) else "",
-                "size": product_size(product)}
+        return product_details(product, barcode)
     except HTTPError as exc:
         exc.close()
         if exc.code == 404:
@@ -292,6 +339,9 @@ def make_handler(inventory):
                     return self.send_json(200, {"status": "ok", "version": VERSION})
                 if path == "/api/items":
                     return self.send_json(200, {"items": inventory.list()})
+                if path == "/api/product-search":
+                    query = parse_qs(urlsplit(self.path).query).get("q", [""])[0]
+                    return self.send_json(200, {"products": search_products(query)})
                 if path.startswith("/api/products/"):
                     return self.send_json(200, {"product": lookup_product(path.removeprefix("/api/products/"))})
                 assets = {"/": ("index.html", "text/html; charset=utf-8"),
