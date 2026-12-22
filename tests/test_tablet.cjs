@@ -16,6 +16,7 @@ class Element {
       toggle: (name, enabled) => enabled ? this.classes.add(name) : this.classes.delete(name),
       add: (name) => this.classes.add(name),
       remove: (name) => this.classes.delete(name),
+      contains: (name) => this.classes.has(name),
     };
   }
   addEventListener(name, callback) { this.handlers[name] = callback; }
@@ -42,8 +43,11 @@ async function main() {
   let lookups = 0;
   let stock = [];
   let failInventory = false;
+  let failMutation = false;
   let mutations = 0;
   const intervals = [];
+  const timeouts = new Map();
+  let nextTimeout = 0;
   const windowHandlers = {};
   let now = 1000000;
   const document = {
@@ -65,8 +69,19 @@ async function main() {
     performance: { now: () => now },
     window: { addEventListener: (name, callback) => { windowHandlers[name] = callback; } },
     setInterval: (callback, ms) => intervals.push({callback, ms}),
+    setTimeout: (callback, ms) => { const id = ++nextTimeout; timeouts.set(id, { callback, ms }); return id; },
+    clearTimeout: (id) => timeouts.delete(id),
+    FormData: class {
+      *[Symbol.iterator]() {
+        for (const name of ["name", "barcode", "image_url", "expires_on", "quantity", "location", "notes"]) {
+          yield [name, element("#" + name).value];
+        }
+      }
+    },
     fetch: async (url, options = {}) => {
       if (url.startsWith("/api/products/")) lookups++;
+      const mutating = options.method && options.method !== "GET";
+      if (mutating && failMutation) return { ok: false, json: async () => ({ error: "Mutation failed" }) };
       if (url.endsWith("/consume")) {
         mutations++;
         const id = Number(url.split("/")[3]);
@@ -74,8 +89,8 @@ async function main() {
         if (batch.quantity === 1) stock = stock.filter(item => item.id !== id);
         else batch.quantity--;
       }
-      if (url === "/api/items" && failInventory) throw new Error("Offline test");
-      return { ok: true, json: async () => url === "/api/items" ? { items: JSON.parse(JSON.stringify(stock)) }
+      if (url === "/api/items" && !mutating && failInventory) throw new Error("Offline test");
+      return { ok: true, json: async () => url === "/api/items" && !mutating ? { items: JSON.parse(JSON.stringify(stock)) }
         : url === "/api/health" ? { version: "test" } : { product } };
     },
   });
@@ -89,6 +104,9 @@ async function main() {
     }
   };
   await settle();
+  const html = fs.readFileSync("static/index.html", "utf8");
+  assert.doesNotMatch(html, /Scanner ready/i);
+  assert.match(html, /id="tablet-toast"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.equal(element("#name").readOnly, true);
   assert.equal(element("#quantity").readOnly, true);
   assert.equal(element("#save").disabled, true);
@@ -161,19 +179,66 @@ async function main() {
   assert.equal(element("#expires_on").value, "2027-01-01");
   element("#expires_on").value = "2030-04-05";
   assert.equal(element("#expires_on").value, "2030-04-05", "A different new date remains possible");
+  failMutation = true;
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.equal(element("#tablet-toast").textContent, "", "Failed addition must not show success");
+  assert.match(element("#form-error").textContent, /Mutation failed/);
+  failMutation = false;
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.equal(element("#tablet-toast").textContent, "Added to reserves.");
+  assert.equal(element("#notice").textContent, "", "Tablet success must not create a top notice");
+  const addTimer = [...timeouts.entries()][0];
+  assert.equal(addTimer[1].ms, 3000);
+  addTimer[1].callback();
+  assert.equal(element("#tablet-toast").textContent, "", "Addition toast dismisses after its timer");
   scan("3017620422003");
   await settle();
+  element("#scan-add").handlers.click();
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  const activeAddTimer = [...timeouts.entries()][0];
+  scan("3017620422003");
+  await settle();
+  failMutation = true;
+  await element("#scan-remove").handlers.click();
+  assert.equal(element("#tablet-toast").textContent, "", "Failed removal must clear earlier success");
+  assert.match(element("#scan-error").textContent, /Mutation failed/);
+  assert.equal(timeouts.has(activeAddTimer[0]), false, "A new operation cancels the previous toast");
+  failMutation = false;
   const removal = element("#scan-remove").handlers.click();
   element("#scan-remove").handlers.click();
   await removal;
   assert.equal(mutations, 1, "Duplicate remove taps must not remove twice");
   assert.equal(stock.find(item=>item.id===1).quantity, 1);
+  assert.equal(element("#tablet-toast").textContent, "Removed 1 from reserves.");
+  const firstRemovalTimer = [...timeouts.entries()][0];
   scan("3017620422003");
   await settle();
   await element("#scan-remove").handlers.click();
+  assert.equal(timeouts.has(firstRemovalTimer[0]), false, "Subsequent success restarts the dismissal timer");
+  assert.equal(element("#tablet-toast").textContent, "Removed 1 from reserves.");
+  const lastRemovalTimer = [...timeouts.values()][0];
+  assert.equal(lastRemovalTimer.ms, 3000);
+  lastRemovalTimer.callback();
+  assert.equal(element("#tablet-toast").textContent, "", "Toast dismisses after its timer");
   assert.equal(stock.length, 1, "Last unit removes just that batch");
   assert.equal(stock[0].id, 2);
   assert.equal(stock[0].quantity, 3);
+  vm.runInContext('openForm()', context);
+  element("#name").value = "Saved food";
+  failInventory = true;
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.equal(element("#tablet-toast").textContent, "Added to reserves.", "Successful mutation still confirms when refresh fails");
+  assert.match(element("#notice").textContent, /Saved, but refreshing failed.*do not add it again/);
+  failInventory = false;
+  element("#tablet-mode").handlers.click();
+  assert.equal(element("#tablet-toast").textContent, "", "Switching mode clears the tablet toast");
+  assert.match(element("#notice").textContent, /Saved, but refreshing failed/, "Switching mode preserves errors");
+  vm.runInContext('openForm()', context);
+  element("#name").value = "Desktop food";
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.match(element("#notice").textContent, /Added to your reserves/, "Desktop success retains its top notice");
+  element("#tablet-mode").handlers.click();
+  assert.equal(element("#notice").textContent, "", "Desktop success does not remain as a tablet bubble");
   const poll = intervals.find(timer=>timer.ms===5000);
   assert.ok(poll, "Must poll inventory");
   document.hidden = true;

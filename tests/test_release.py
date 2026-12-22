@@ -27,7 +27,7 @@ class ReleaseTests(unittest.TestCase):
         for filename in ["VERSION", "README.md", "CHANGELOG.md"]:
             with self.subTest(filename=filename), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                for source in ["VERSION", "README.md", "compose.yaml", "CHANGELOG.md"]:
+                for source in ["VERSION", "README.md", "docker-compose.yml", "CHANGELOG.md"]:
                     text = (ROOT / source).read_text(encoding="utf-8")
                     (root / source).write_text(text.replace(version, different) if source == filename else text,
                                                encoding="utf-8")
@@ -36,9 +36,9 @@ class ReleaseTests(unittest.TestCase):
     def test_compose_defaults_to_latest_with_version_override(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for source in ["VERSION", "README.md", "compose.yaml", "CHANGELOG.md"]:
+            for source in ["VERSION", "README.md", "docker-compose.yml", "CHANGELOG.md"]:
                 text = (ROOT / source).read_text(encoding="utf-8")
-                if source == "compose.yaml":
+                if source == "docker-compose.yml":
                     text = text.replace("${FOODSTASH_VERSION:-latest}", "${FOODSTASH_VERSION:-0.1.0}")
                 (root / source).write_text(text, encoding="utf-8")
             self.assertTrue(check_release(root)[1])

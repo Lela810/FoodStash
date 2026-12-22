@@ -22,7 +22,7 @@ def check_release(root=ROOT, tag=None):
     image_versions = re.findall(r"ghcr\.io/lela810/foodstash:([0-9]+\.[0-9]+\.[0-9]+)", readme)
     if not image_versions or any(value != version for value in image_versions):
         errors.append("README image examples must match VERSION.")
-    compose = (root / "compose.yaml").read_text(encoding="utf-8")
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
     if "ghcr.io/lela810/foodstash:${FOODSTASH_VERSION:-latest}" not in compose:
         errors.append("Compose must default to the latest image while allowing a version override.")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")

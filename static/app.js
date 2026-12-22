@@ -19,6 +19,7 @@ let scanProduct = null;
 let mutationBusy = false;
 let autoRefreshing = false;
 let inventoryLoaded = false;
+let toastTimer = null;
 const scanDialog = $("#scan-dialog");
 
 function startScannedAdd(barcode, product = null) {
@@ -88,6 +89,7 @@ $("#scan-remove").addEventListener("click", async () => {
   ++scanSequence;
   const batch = scanProduct;
   mutationBusy = true;
+  clearTabletToast();
   $("#scan-add").disabled = true;
   $("#scan-remove").disabled = true;
   let removed = false;
@@ -95,8 +97,9 @@ $("#scan-remove").addEventListener("click", async () => {
     await api(`/api/items/${batch.id}/consume`, "POST", {});
     removed = true;
     scanDialog.close();
+    if (tabletMode) showTabletToast("Removed 1 from reserves.");
     await loadItems();
-    notice(`Removed 1 ${batch.name} from the batch expiring ${batch.expires_on}.`);
+    if (!tabletMode) notice(`Removed 1 ${batch.name} from the batch expiring ${batch.expires_on}.`);
   } catch (error) {
     if (removed) notice(`One unit removed, but refresh failed: ${error.message} Automatic refresh will retry.`, true);
     else {
@@ -125,6 +128,8 @@ function applyTabletMode() {
 }
 
 function setTabletMode(enabled) {
+  clearTabletToast();
+  if (enabled && !$("#notice").classList.contains("error")) notice("");
   tabletMode = enabled;
   const url = new URL(location.href);
   if (tabletMode) url.searchParams.set("tablet", "1");
@@ -208,6 +213,18 @@ function notice(message, error = false) {
   $("#notice").textContent = message;
   $("#notice").classList.toggle("error", error);
   $("#notice").hidden = !message;
+}
+
+function clearTabletToast() {
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  $("#tablet-toast").textContent = "";
+}
+
+function showTabletToast(message) {
+  clearTabletToast();
+  $("#tablet-toast").textContent = message;
+  toastTimer = setTimeout(clearTabletToast, 3000);
 }
 
 function showImage(container, url, name, onError = () => {}) {
@@ -441,14 +458,16 @@ async function lookup() {
 async function changeItem(button, item, action) {
   if (mutationBusy) return;
   mutationBusy = true;
+  clearTabletToast();
   button.disabled = true;
   let changed = false;
   try {
     await api(`/api/items/${item.id}${action === "consume" ? "/consume" : ""}`,
       action === "consume" ? "POST" : "DELETE", {});
     changed = true;
+    if (tabletMode) showTabletToast(action === "consume" ? "Removed 1 from reserves." : "Batch removed from reserves.");
     await loadItems();
-    notice(action === "consume" ? `One ${item.name} used. Inventory updated.` : "Batch removed.");
+    if (!tabletMode) notice(action === "consume" ? `One ${item.name} used. Inventory updated.` : "Batch removed.");
   } catch (error) {
     notice(changed ? `Change saved, but refreshing failed: ${error.message} Automatic refresh will retry.` : error.message, true);
   } finally {
@@ -462,6 +481,7 @@ form.addEventListener("submit", async (event) => {
   if (saving || (tabletMode && !$("#name").value.trim())) return;
   cancelLookup();
   saving = true;
+  clearTabletToast();
   $("#save").disabled = true;
   $("#form-error").hidden = true;
   const data = Object.fromEntries(new FormData(form));
@@ -471,8 +491,9 @@ form.addEventListener("submit", async (event) => {
     await api(editingId ? `/api/items/${editingId}` : "/api/items", editingId ? "PATCH" : "POST", data);
     saved = true;
     dialog.close();
+    if (tabletMode && !editingId) showTabletToast("Added to reserves.");
     await loadItems();
-    notice(editingId ? "Batch updated. Everything in its place." : "Added to your reserves. Ready for the next scan.");
+    if (!tabletMode) notice(editingId ? "Batch updated. Everything in its place." : "Added to your reserves. Ready for the next scan.");
   } catch (error) {
     if (saved) notice(`Saved, but refreshing failed: ${error.message} Automatic refresh will retry; do not add it again.`, true);
     else {

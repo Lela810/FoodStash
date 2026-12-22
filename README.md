@@ -55,7 +55,7 @@ Compose defaults to `latest`, which moves when a new release is published, not o
 
 ### Cellar touchscreen / LAN access
 
-The default published port binds to **127.0.0.1 only**. For a separate cellar tablet on a trusted network, set `FOODSTASH_BIND` to the Docker host's LAN IP (or `0.0.0.0` to bind every interface), then run `docker compose up -d`. Open `http://HOST-LAN-IP:8080` on the tablet and allow that port only from your trusted LAN in the host firewall. Example `.env` beside `compose.yaml`:
+The default published port binds to **127.0.0.1 only**. For a separate cellar tablet on a trusted network, set `FOODSTASH_BIND` to the Docker host's LAN IP (or `0.0.0.0` to bind every interface), then run `docker compose up -d`. Open `http://HOST-LAN-IP:8080` on the tablet and allow that port only from your trusted LAN in the host firewall. Example `.env` beside `docker-compose.yml`:
 
 ```dotenv
 FOODSTASH_BIND=192.168.1.50
