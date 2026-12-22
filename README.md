@@ -8,8 +8,8 @@ Your cellar, in order. A small, self-hosted web app for scanning food reserves, 
 
 - USB/Bluetooth **keyboard-wedge scanners**: scan a barcode, look up the product on Open Food Facts, check its name, enter the printed expiry date and save.
 - Large touch controls, native date picker, date shortcuts, quantity buttons and responsive tablet/phone layouts.
-- Separate batches even for the same barcode, with quantities, shelf/location and notes.
-- Expiry-first inventory, search, use-soon (today through seven days), past-expiry indicators, batch editing, consume one unit and confirmed batch removal.
+- Matching barcode and expiry date additions increase an existing batch; different expiry dates stay separate, with quantities, shelf/location and notes.
+- Inventory grouped by barcode and ordered by earliest expiry, search, use-soon (today through seven days), past-expiry indicators, batch editing, consume one unit and confirmed batch removal.
 - SQLite persistence without external services or runtime packages. Stock management and manual entry work without internet once the page is loaded.
 
 Expiry indicators are reminders, not food-safety advice. Always check the product label; the app does not distinguish best-before from use-by dates.
@@ -73,13 +73,15 @@ For a Raspberry Pi with a 7-inch **800 x 480 landscape** screen, use tablet mode
 
 Tablet mode requires **no physical or on-screen keyboard**. While the browser page is active, scan anywhere using a keyboard-wedge scanner configured with an **Enter/CR suffix** and less than 250 ms between characters. There is no barcode field to focus. The app checks current stock: if the barcode is in storage, a popup shows its product/photo, total quantity and earliest-expiring batch, with **Add stock** or **Remove 1**. Add prefills a new batch; Remove consumes exactly one unit from the displayed earliest-expiring batch (oldest batch ID breaks expiry ties), deleting that batch only when its last unit is used. It never removes an arbitrary batch or the whole product. If another client already removed that batch, cancel and rescan to see current stock.
 
-An out-of-stock barcode opens Add immediately and looks up its details. A new scan never overwrites an existing batch being edited, and scanning alone never changes inventory. After **Add stock**, tap one of the distinct existing batch dates to reuse it, or choose a new date with the native touch date picker or quick date buttons. No date is selected automatically. Adjust quantity with the large -/+ buttons, then tap Save. Edit, Use 1 and confirmed whole-batch removal also work by touch. Scanner digits and repeated Enter suffixes are intercepted so they cannot trigger a focused button. Touching a control or navigating with the keyboard restores normal Enter behavior.
+An out-of-stock barcode opens Add immediately and looks up its details. A new scan never overwrites an existing batch being edited, and scanning alone never changes inventory. After **Add stock**, tap one of the distinct existing batch dates to reuse it, or choose a new date with the native touch date picker. The **+1 day**, **+1 week**, **+1 month**, and **+1 year** buttons add to the selected date, or to today if no date is selected; repeated taps keep advancing it. Month and year increments clamp to the last day of the target month when necessary. No date is selected automatically. Adjust quantity with the large -/+ buttons, then tap Save. Edit, Use 1 and confirmed whole-batch removal also work by touch. Scanner digits and repeated Enter suffixes are intercepted so they cannot trigger a focused button. Touching a control or navigating with the keyboard restores normal Enter behavior.
 
 Free-text search, notes and shelf-entry fields are hidden in tablet mode; product name and quantity are read-only (quantity changes through buttons). Existing notes/shelf values are preserved on edits, and a known barcode can reuse saved name/photo/shelf details if lookup fails or has no result. Unknown products cannot be saved with invented details: tap Retry lookup, scan another product, or tap **Set up product in desktop mode** for manual setup. All free-text/manual fields remain available in desktop mode. No camera or custom keyboard is included.
 
 1. Pair the scanner with the touchscreen computer/tablet in HID/keyboard mode. No scanner needs attaching to the Docker host.
 2. Configure an **Enter/CR suffix**, tap **Add to reserves**, and scan with the barcode field focused. Enter starts the lookup automatically. Without a suffix, tap **Look up**.
-3. Check the returned product name, select the printed date with the touch date picker, adjust quantity and save. Tap Add again for the next product. Each save creates its own batch.
+3. Check the returned product name, select the printed date with the touch date picker, adjust quantity and save. Matching barcode and date adds to the existing batch; a different date creates a separate batch. Batches without a barcode remain separate because their identity cannot be verified.
+
+Existing batch name, shelf, notes and photo are retained when adding to it. Each batch is limited to 9,999 items; additions that exceed the limit are rejected. Existing duplicate batches are retained without changing their metadata, and new additions go to the oldest matching batch.
 
 EAN-8, UPC-A, EAN-13 and GTIN-14 lengths are accepted for lookup. Leading zeroes are preserved. Other numeric barcodes (4-32 digits) can be saved manually. No camera scanning or proprietary scanner integration is included.
 

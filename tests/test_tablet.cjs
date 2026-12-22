@@ -33,6 +33,16 @@ class Element {
 
 async function main() {
   const elements = new Map();
+  const html = fs.readFileSync("static/index.html", "utf8");
+  const shortcuts = [...html.matchAll(/<button type="button" data-date-increment="(\w+)">([^<]+)<\/button>/g)]
+    .map(([, increment, label]) => {
+      const button = new Element();
+      button.dataset = { dateIncrement: increment };
+      button.textContent = label;
+      return button;
+    });
+  assert.deepEqual(shortcuts.map(button => button.textContent), ["+1 day", "+1 week", "+1 month", "+1 year"]);
+  const shortcut = (increment) => shortcuts.find(button => button.dataset.dateIncrement === increment).handlers.click();
   const element = (selector) => {
     if (!elements.has(selector)) elements.set(selector, new Element());
     return elements.get(selector);
@@ -53,7 +63,7 @@ async function main() {
   const document = {
     body: new Element(),
     querySelector: element,
-    querySelectorAll: () => [],
+    querySelectorAll: (selector) => selector === "[data-date-increment]" ? shortcuts : [],
     createElement: () => new Element(),
     addEventListener: (name, callback) => { handlers[name] = callback; },
   };
@@ -104,7 +114,6 @@ async function main() {
     }
   };
   await settle();
-  const html = fs.readFileSync("static/index.html", "utf8");
   assert.doesNotMatch(html, /Scanner ready/i);
   assert.match(html, /id="tablet-toast"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.equal(element("#name").readOnly, true);
@@ -116,6 +125,14 @@ async function main() {
   assert.equal(element("#name").value, product.name);
   assert.equal(element("#save").disabled, false);
   assert.equal(element("#existing-expiries").hidden, true, "Out-of-stock scans offer no existing dates");
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  shortcut("day");
+  assert.equal(element("#expires_on").value, localDate(tomorrow), "First increment starts from today");
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  shortcut("day");
+  assert.equal(element("#expires_on").value, localDate(tomorrow), "Repeated taps advance the selected date");
   assert.equal(lookups, 1);
   const suffix = { key: "Enter", preventDefault() { this.prevented = true; }, stopPropagation() {} };
   handlers.keydown(suffix);
@@ -177,8 +194,26 @@ async function main() {
   assert.equal(element("#expires_on").value, "2028-03-01");
   expiryOptions[0].handlers.click();
   assert.equal(element("#expires_on").value, "2027-01-01");
+  shortcut("week");
+  assert.equal(element("#expires_on").value, "2027-01-08", "Increments start from the reused batch date");
+  expiryOptions[1].handlers.click();
+  shortcut("month");
+  assert.equal(element("#expires_on").value, "2028-04-01", "Selecting another batch resets the increment base");
   element("#expires_on").value = "2030-04-05";
   assert.equal(element("#expires_on").value, "2030-04-05", "A different new date remains possible");
+  shortcut("day");
+  assert.equal(element("#expires_on").value, "2030-04-06", "Manual dates are the increment base");
+  for (const [start, increment, expected] of [
+    ["2027-01-31", "month", "2027-02-28"],
+    ["2028-01-31", "month", "2028-02-29"],
+    ["2028-02-29", "year", "2029-02-28"],
+    ["2027-12-31", "month", "2028-01-31"],
+    ["2027-03-27", "week", "2027-04-03"],
+  ]) {
+    element("#expires_on").value = start;
+    shortcut(increment);
+    assert.equal(element("#expires_on").value, expected, `${increment} from ${start}`);
+  }
   failMutation = true;
   await element("#item-form").handlers.submit({ preventDefault() {} });
   assert.equal(element("#tablet-toast").textContent, "", "Failed addition must not show success");
@@ -261,7 +296,19 @@ async function main() {
   assert.equal(element("#existing-expiries").hidden, true, "No dates means no reuse option");
   vm.runInContext('showExistingExpiryDates([{expires_on:"2028-03-01"}, {expires_on:"2028-03-01"}])', context);
   assert.equal(element("#existing-expiry-options").children.length, 1, "Duplicate dates appear once");
-  console.log("PASS: tablet scanner, unknown guard, in-stock Add/Remove, earliest batch/quantities, duplicate mutation guard, visible polling, visibility/focus refresh and failure recovery.");
+  vm.runInContext(`items = [
+    {id: 1, name: "Rice", barcode: "12345678", expires_on: "2027-01-01", quantity: 2, location: "", notes: "", image_url: ""},
+    {id: 2, name: "Rice", barcode: "87654321", expires_on: "2027-02-01", quantity: 1, location: "", notes: "", image_url: ""},
+    {id: 3, name: "Rice", barcode: "12345678", expires_on: "2027-03-01", quantity: 3, location: "", notes: "", image_url: ""},
+    {id: 4, name: "Rice", barcode: "", expires_on: "2027-04-01", quantity: 1, location: "", notes: "", image_url: ""}
+  ]; render()`, context);
+  const groups = element("#inventory").children;
+  assert.equal(groups.length, 3, "Only matching barcodes are grouped");
+  assert.match(groups[0].children[0].textContent, /5 in stock.*2 batches/);
+  assert.equal(groups[0].children.length, 3, "Each expiry retains a separate row");
+  assert.equal(element("#stat-total").textContent, 7);
+  assert.equal(element("#stat-batches").textContent, 4);
+  console.log("PASS: tablet scanner, date shortcuts, batch grouping, scan choices and refresh.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -117,6 +117,19 @@ class Inventory:
     def add(self, data):
         item = validate_item(data)
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = None
+            if item["barcode"]:
+                existing = db.execute(
+                    "SELECT * FROM items WHERE barcode=? AND expires_on=? ORDER BY id LIMIT 1",
+                    (item["barcode"], item["expires_on"]),
+                ).fetchone()
+            if existing:
+                quantity = existing["quantity"] + item["quantity"]
+                if quantity > 9999:
+                    raise ValidationError("The existing batch cannot exceed 9999 items.")
+                db.execute("UPDATE items SET quantity=? WHERE id=?", (quantity, existing["id"]))
+                return dict(db.execute("SELECT * FROM items WHERE id=?", (existing["id"],)).fetchone())
             cursor = db.execute("""
                 INSERT INTO items (name,barcode,expires_on,quantity,location,notes,image_url)
                 VALUES (:name,:barcode,:expires_on,:quantity,:location,:notes,:image_url)

@@ -32,7 +32,7 @@ function startScannedAdd(barcode, product = null) {
     $("#name").value = product.name;
     $("#location").value = product.location;
     setProductPhoto(product.image_url || "", product.name, barcode);
-    $("#lookup-status").textContent = "Using saved product details. Choose the expiry date and quantity for a new batch.";
+    $("#lookup-status").textContent = "Using saved product details. Choose the expiry date and quantity to add.";
     updateSaveState();
   } else lookup();
 }
@@ -269,38 +269,56 @@ function render() {
       `${item.name} ${item.barcode} ${item.location} ${item.notes}`.toLowerCase().includes(query);
   });
   $("#inventory").replaceChildren();
+  const groups = new Map();
   for (const item of visible) {
-    const row = $("#item-template").content.cloneNode(true);
-    const days = daysUntil(item.expires_on);
-    row.querySelector("h3").textContent = item.name;
-    showImage(row.querySelector(".product-icon"), item.image_url, item.name);
-    if (item.image_url) {
-      const source = document.createElement("a");
-      source.href = `https://ch.openfoodfacts.org/product/${encodeURIComponent(item.barcode)}`;
-      source.target = "_blank";
-      source.rel = "noopener noreferrer";
-      source.className = "image-credit";
-      source.textContent = "Photo: Open Food Facts (CC BY-SA)";
-      row.querySelector(".product-info").append(source);
+    const key = item.barcode ? `barcode:${item.barcode}` : `batch:${item.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  for (const batches of groups.values()) {
+    const group = document.createElement("section");
+    group.className = "product-group";
+    group.setAttribute("aria-label", `${batches[0].name} batches`);
+    const heading = document.createElement("div");
+    heading.className = "product-group-heading";
+    heading.textContent = `${batches[0].name} \u00b7 ${batches.reduce((total, batch) => total + batch.quantity, 0)} ${filter !== "all" || query ? "in view" : "in stock"} \u00b7 ${batches.length} ${batches.length === 1 ? "batch" : "batches"}`;
+    group.append(heading);
+    for (const item of batches) {
+      const row = $("#item-template").content.cloneNode(true);
+      const days = daysUntil(item.expires_on);
+      row.querySelector("h3").textContent = item.name;
+      showImage(row.querySelector(".product-icon"), item.image_url, item.name);
+      if (item.image_url) {
+        const source = document.createElement("a");
+        source.href = `https://ch.openfoodfacts.org/product/${encodeURIComponent(item.barcode)}`;
+        source.target = "_blank";
+        source.rel = "noopener noreferrer";
+        source.className = "image-credit";
+        source.textContent = "Photo: Open Food Facts (CC BY-SA)";
+        row.querySelector(".product-info").append(source);
+      }
+      row.querySelector(".product-meta").textContent = [item.location || "No shelf assigned", item.barcode].filter(Boolean).join(" \u00b7 ");
+      row.querySelector(".product-notes").textContent = item.notes;
+      const badge = row.querySelector(".badge");
+      badge.textContent = days < 0 ? `${Math.abs(days)}d past expiry` : days === 0 ? "Expires today" : days <= 7 ? `${days}d left \u00b7 use soon` : `${days} days left`;
+      badge.classList.toggle("expired", days < 0);
+      badge.classList.toggle("soon", days >= 0 && days <= 7);
+      row.querySelector(".expiry small").textContent = dateFormat.format(new Date(`${item.expires_on}T12:00:00`));
+      row.querySelector(".stock strong").textContent = item.quantity;
+      const consume = row.querySelector(".consume");
+      consume.setAttribute("aria-label", `Use one ${item.name} expiring ${item.expires_on}`);
+      consume.addEventListener("click", () => changeItem(consume, item, "consume"));
+      const edit = row.querySelector(".edit");
+      edit.setAttribute("aria-label", `Edit ${item.name} batch expiring ${item.expires_on}`);
+      edit.addEventListener("click", () => openForm(item));
+      const remove = row.querySelector(".delete");
+      remove.setAttribute("aria-label", `Delete ${item.name} batch expiring ${item.expires_on}`);
+      remove.addEventListener("click", () => {
+        if (confirm(`Remove this entire batch of ${item.quantity} \u00d7 ${item.name}?`)) changeItem(remove, item, "delete");
+      });
+      group.append(row);
     }
-    row.querySelector(".product-meta").textContent = [item.location || "No shelf assigned", item.barcode].filter(Boolean).join(" \u00b7 ");
-    row.querySelector(".product-notes").textContent = item.notes;
-    const badge = row.querySelector(".badge");
-    badge.textContent = days < 0 ? `${Math.abs(days)}d past expiry` : days === 0 ? "Expires today" : days <= 7 ? `${days}d left \u00b7 use soon` : `${days} days left`;
-    badge.classList.toggle("expired", days < 0);
-    badge.classList.toggle("soon", days >= 0 && days <= 7);
-    row.querySelector(".expiry small").textContent = dateFormat.format(new Date(`${item.expires_on}T12:00:00`));
-    row.querySelector(".stock strong").textContent = item.quantity;
-    const consume = row.querySelector(".consume");
-    consume.setAttribute("aria-label", `Use one ${item.name}`);
-    consume.addEventListener("click", () => changeItem(consume, item, "consume"));
-    row.querySelector(".edit").addEventListener("click", () => openForm(item));
-    const remove = row.querySelector(".delete");
-    remove.setAttribute("aria-label", `Delete ${item.name} batch`);
-    remove.addEventListener("click", () => {
-      if (confirm(`Remove this entire batch of ${item.quantity} \u00d7 ${item.name}?`)) changeItem(remove, item, "delete");
-    });
-    $("#inventory").append(row);
+    $("#inventory").append(group);
   }
   if (!visible.length) {
     const empty = document.createElement("div");
@@ -533,9 +551,19 @@ $("#quantity-minus").addEventListener("click", () => {
 $("#quantity-plus").addEventListener("click", () => {
   $("#quantity").value = Math.min(9999, (Number($("#quantity").value) || 0) + 1);
 });
-document.querySelectorAll("[data-days]").forEach((button) => button.addEventListener("click", () => {
-  const date = new Date();
-  date.setDate(date.getDate() + Number(button.dataset.days));
+document.querySelectorAll("[data-date-increment]").forEach((button) => button.addEventListener("click", () => {
+  const value = $("#expires_on").value;
+  const date = value ? new Date(`${value}T12:00:00`) : new Date();
+  const increment = button.dataset.dateIncrement;
+  if (increment === "day" || increment === "week") {
+    date.setDate(date.getDate() + (increment === "day" ? 1 : 7));
+  } else {
+    const day = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + (increment === "month" ? 1 : 12));
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    date.setDate(Math.min(day, lastDay));
+  }
   $("#expires_on").value = localDate(date);
 }));
 document.querySelectorAll("[data-filter]").forEach((button) => button.addEventListener("click", () => {

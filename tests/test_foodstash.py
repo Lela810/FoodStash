@@ -34,6 +34,41 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([second["id"], first["id"]], [i["id"] for i in self.stock.list()])
         self.assertEqual("0001234567890", first["barcode"])
 
+    def test_matching_barcode_and_date_adds_to_existing_batch(self):
+        first = self.stock.add(item(quantity=2, notes="Original"))
+        merged = self.stock.add(item(quantity=3, name="Another label", notes="New"))
+        self.assertEqual(first["id"], merged["id"])
+        self.assertEqual(5, merged["quantity"])
+        self.assertEqual("Original", merged["notes"])
+        other_date = self.stock.add(item(expires_on="2027-02-01"))
+        other_barcode = self.stock.add(item(barcode="99999999"))
+        manual1 = self.stock.add(item(barcode=""))
+        manual2 = self.stock.add(item(barcode=""))
+        self.assertEqual(5, len({first["id"], other_date["id"], other_barcode["id"], manual1["id"], manual2["id"]}))
+        self.assertTrue(self.stock.consume(first["id"]))
+        self.assertEqual(4, next(row["quantity"] for row in self.stock.list() if row["id"] == first["id"]))
+        self.assertTrue(self.stock.delete(other_date["id"]))
+        self.assertEqual(4, len(self.stock.list()))
+
+    def test_concurrent_additions_merge_and_quantity_limit_is_atomic(self):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.stock.add(item(quantity=1)), range(16)))
+        self.assertEqual(1, len({row["id"] for row in results}))
+        self.assertEqual(16, self.stock.list()[0]["quantity"])
+        with self.assertRaises(foodstash.ValidationError):
+            self.stock.add(item(quantity=9999))
+        self.assertEqual(16, self.stock.list()[0]["quantity"])
+
+    def test_existing_duplicate_batches_are_preserved(self):
+        first = self.stock.add(item())
+        with self.stock.connect() as db:
+            db.execute("INSERT INTO items (name,barcode,expires_on,quantity,location,notes,image_url) VALUES (?,?,?,?,?,?,?)",
+                       ("Older duplicate", first["barcode"], first["expires_on"], 4, "Other", "Keep", ""))
+        self.stock.add(item(quantity=1))
+        rows = self.stock.list()
+        self.assertEqual([3, 4], [row["quantity"] for row in rows])
+        self.assertEqual("Keep", rows[1]["notes"])
+
     def test_persistence_after_new_instance(self):
         self.stock.add(item(name="A <script> is plain text"))
         self.assertEqual(self.stock.list(), foodstash.Inventory(self.path).list())
@@ -136,7 +171,7 @@ class LookupTests(unittest.TestCase):
             inventory = foodstash.Inventory(Path(temp) / "stock.db")
             title = foodstash.product_title("Tomatoes", "Brand")
             generated = inventory.add(item(name=title))
-            manual = inventory.add(item(name="My own tomatoes"))
+            manual = inventory.add(item(name="My own tomatoes", barcode=""))
             self.assertEqual([title, "My own tomatoes"],
                              [next(row["name"] for row in inventory.list() if row["id"] == key)
                               for key in (generated["id"], manual["id"])])
@@ -241,6 +276,15 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(200, self.request(f"/api/items/{key}", "DELETE", {})[0])
         self.assertEqual(404, self.request(f"/api/items/{key}", "PATCH", item())[0])
         self.assertEqual([], self.request("/api/items")[1]["items"])
+
+    def test_http_add_merges_and_rejects_batch_overflow(self):
+        first = self.request("/api/items", "POST", item(quantity=9998))[1]["item"]
+        status, data = self.request("/api/items", "POST", item(quantity=1))
+        self.assertEqual((201, first["id"], 9999), (status, data["item"]["id"], data["item"]["quantity"]))
+        status, data = self.request("/api/items", "POST", item(quantity=1))
+        self.assertEqual(400, status)
+        self.assertIn("cannot exceed 9999", data["error"])
+        self.assertEqual(9999, self.request("/api/items")[1]["items"][0]["quantity"])
 
     def test_assets_and_unknown_paths(self):
         for path in ["/", "/app.js", "/theme.js", "/styles.css"]:
