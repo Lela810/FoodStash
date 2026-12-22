@@ -22,6 +22,9 @@ let inventoryLoaded = false;
 let toastTimer = null;
 let currentView = "inventory";
 const scanDialog = $("#scan-dialog");
+const expiryKey = "foodstash-default-expiry";
+const expiryDurations = { today: 0, week: 7, month: 1, "3months": 3, "6months": 6, year: 12, "2years": 24 };
+let expiryDefault = "year";
 
 function showView(view) {
   currentView = view;
@@ -30,6 +33,7 @@ function showView(view) {
   $("#settings-heading").hidden = !settings;
   $("#inventory-view").hidden = settings;
   $("#inventory-heading").hidden = settings;
+  $("#tablet-settings").textContent = settings ? "My reserves" : "Settings";
   for (const name of ["inventory", "settings"]) {
     const button = $(`#nav-${name}`);
     const active = name === view;
@@ -47,6 +51,7 @@ function startScannedAdd(barcode, product = null) {
   if (product) {
     showExistingExpiryDates(items.filter((item) => item.barcode === barcode));
     $("#name").value = product.name;
+    $("#package_size").value = product.package_size || "";
     $("#location").value = product.location;
     setProductPhoto(product.image_url || "", product.name, barcode);
     $("#lookup-status").textContent = "Using saved product details. Choose the expiry date and quantity to add.";
@@ -85,7 +90,7 @@ async function handleScan(barcode) {
     $("#scan-photo-source").hidden = !scanProduct.image_url;
     $("#scan-photo-source").href = `https://ch.openfoodfacts.org/product/${encodeURIComponent(barcode)}`;
     $("#scan-summary").textContent = `${matches.reduce((total, item) => total + item.quantity, 0)} in stock across ${matches.length} batches.`;
-    $("#scan-batch").textContent = `Remove 1 from the earliest-expiring batch: ${dateFormat.format(new Date(`${scanProduct.expires_on}T12:00:00`))}${scanProduct.location ? ` \u00b7 ${scanProduct.location}` : ""} \u00b7 ${scanProduct.quantity} in this batch.`;
+    $("#scan-batch").textContent = `Remove 1 from the earliest-expiring batch: ${dateFormat.format(new Date(`${scanProduct.expires_on}T12:00:00`))}${scanProduct.package_size ? ` \u00b7 ${scanProduct.package_size}` : ""}${scanProduct.location ? ` \u00b7 ${scanProduct.location}` : ""} \u00b7 ${scanProduct.quantity} in this batch.`;
     $("#scan-error").hidden = true;
     $("#scan-add").disabled = false;
     $("#scan-remove").disabled = false;
@@ -135,6 +140,7 @@ function applyTabletMode() {
   $("#tablet-mode").textContent = tabletMode ? "Exit tablet mode" : "Tablet mode";
   $("#tablet-mode").setAttribute("aria-pressed", String(tabletMode));
   $("#name").readOnly = tabletMode;
+  $("#package_size").readOnly = tabletMode;
   $("#quantity").readOnly = tabletMode;
   $("#name").inputMode = tabletMode ? "none" : "text";
   $("#quantity").inputMode = tabletMode ? "none" : "numeric";
@@ -148,7 +154,6 @@ function setTabletMode(enabled) {
   clearTabletToast();
   if (enabled && !$("#notice").classList.contains("error")) notice("");
   tabletMode = enabled;
-  if (enabled && currentView === "settings") showView("inventory");
   const url = new URL(location.href);
   if (tabletMode) url.searchParams.set("tablet", "1");
   else url.searchParams.delete("tablet");
@@ -160,9 +165,6 @@ function setTabletMode(enabled) {
 }
 
 $("#tablet-mode").addEventListener("click", () => setTabletMode(!tabletMode));
-window.addEventListener("resize", () => {
-  if (window.innerWidth <= 800 && currentView === "settings") showView("inventory");
-});
 $("#desktop-setup").addEventListener("click", () => {
   setTabletMode(false);
   $("#name").focus();
@@ -212,6 +214,56 @@ document.addEventListener("pointerdown", () => {
 function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
+
+function addMonths(date, months) {
+  const day = date.getDate();
+  date.setDate(1);
+  date.setMonth(date.getMonth() + months);
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  date.setDate(Math.min(day, lastDay));
+  return date;
+}
+
+function defaultExpiryDate(date = new Date()) {
+  const result = new Date(date);
+  if (expiryDefault === "today" || expiryDefault === "week") {
+    result.setDate(result.getDate() + expiryDurations[expiryDefault]);
+  } else addMonths(result, expiryDurations[expiryDefault]);
+  return localDate(result);
+}
+
+function applyExpiryPreference() {
+  document.querySelectorAll("[data-expiry-default]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.expiryDefault === expiryDefault));
+  });
+}
+
+function readExpiryPreference() {
+  try {
+    const saved = localStorage.getItem(expiryKey);
+    expiryDefault = Object.hasOwn(expiryDurations, saved) ? saved : "year";
+    $("#expiry-settings-status").textContent = "";
+  } catch (error) {
+    expiryDefault = "year";
+    $("#expiry-settings-status").textContent = "Default expiry cannot be saved in this browser.";
+  }
+  applyExpiryPreference();
+}
+
+document.querySelectorAll("[data-expiry-default]").forEach((button) => button.addEventListener("click", () => {
+  expiryDefault = button.dataset.expiryDefault;
+  try {
+    localStorage.setItem(expiryKey, expiryDefault);
+    $("#expiry-settings-status").textContent = "";
+  } catch (error) {
+    $("#expiry-settings-status").textContent = "Default expiry cannot be saved in this browser; this choice lasts only until reload.";
+  }
+  applyExpiryPreference();
+}));
+window.addEventListener("storage", (event) => {
+  if (event.key === expiryKey || event.key === null) readExpiryPreference();
+});
+readExpiryPreference();
 
 function daysUntil(value) {
   const today = new Date();
@@ -287,7 +339,7 @@ function render() {
     const days = daysUntil(item.expires_on);
     return (filter === "all" || (filter === "soon" && days >= 0 && days <= 7) ||
       (filter === "expired" && days < 0)) &&
-      `${item.name} ${item.barcode} ${item.location} ${item.notes}`.toLowerCase().includes(query);
+      `${item.name} ${item.barcode} ${item.location} ${item.notes} ${item.package_size || ""}`.toLowerCase().includes(query);
   });
   $("#inventory").replaceChildren();
   const groups = new Map();
@@ -318,7 +370,7 @@ function render() {
         source.textContent = "Photo: Open Food Facts (CC BY-SA)";
         row.querySelector(".product-info").append(source);
       }
-      row.querySelector(".product-meta").textContent = [item.location || "No shelf assigned", item.barcode].filter(Boolean).join(" \u00b7 ");
+      row.querySelector(".product-meta").textContent = [item.package_size, item.location || "No shelf assigned", item.barcode].filter(Boolean).join(" \u00b7 ");
       row.querySelector(".product-notes").textContent = item.notes;
       const badge = row.querySelector(".badge");
       badge.textContent = days < 0 ? `${Math.abs(days)}d past expiry` : days === 0 ? "Expires today" : days <= 7 ? `${days}d left \u00b7 use soon` : `${days} days left`;
@@ -398,6 +450,7 @@ function cancelLookup() {
 function openForm(item = null) {
   cancelLookup();
   form.reset();
+  $("#expires_on").value = defaultExpiryDate();
   showExistingExpiryDates([]);
   setProductPhoto(item ? item.image_url : "", item ? item.name : "", item ? item.barcode : "");
   editingId = item ? item.id : null;
@@ -411,17 +464,12 @@ function openForm(item = null) {
     : "Use a USB / Bluetooth scanner, or enter a product manually below.";
   $("#lookup-status").classList.remove("lookup-error");
   if (item) {
-    for (const key of ["name", "barcode", "expires_on", "quantity", "location", "notes"]) {
-      form.elements.namedItem(key).value = item[key];
+    for (const key of ["name", "barcode", "expires_on", "quantity", "location", "notes", "package_size"]) {
+      form.elements.namedItem(key).value = item[key] || "";
     }
   }
   updateSaveState();
   if (!dialog.open) dialog.showModal();
-  $("#nav-add").classList.add("active");
-  $("#nav-inventory").classList.remove("active");
-  $("#nav-inventory").removeAttribute("aria-current");
-  $("#nav-settings").classList.remove("active");
-  $("#nav-settings").removeAttribute("aria-current");
   (tabletMode ? $("#close-dialog") : item ? $("#name") : $("#barcode")).focus();
 }
 
@@ -458,6 +506,7 @@ async function lookup() {
     const product = data.product || known;
     if (product) {
       $("#name").value = product.name;
+      $("#package_size").value = product.size || product.package_size || "";
       if (known) $("#location").value = known.location;
       status.textContent = data.product
         ? `Found on Open Food Facts Switzerland${product.brand ? ` \u00b7 ${product.brand}` : ""}${product.size ? ` \u00b7 ${product.size}` : ""}. Check the name against your label.${product.image_url ? "" : " No product photo available."}`
@@ -475,6 +524,7 @@ async function lookup() {
     if (error.name !== "AbortError") {
       if (tabletMode && known) {
         $("#name").value = known.name;
+        $("#package_size").value = known.package_size || "";
         $("#location").value = known.location;
         setProductPhoto(known.image_url || "", known.name, barcode);
         status.textContent = `${error.message} Using saved details for this barcode. Choose the expiry date and quantity.`;
@@ -553,11 +603,12 @@ $("#barcode").addEventListener("keydown", (event) => {
 $("#barcode").addEventListener("input", () => {
   cancelLookup();
   setProductPhoto("");
+  $("#package_size").value = "";
   $("#lookup-status").textContent = "Barcode changed. Look up this product or enter its name manually.";
 });
 $("#lookup").addEventListener("click", lookup);
 $("#open-add").addEventListener("click", () => openForm());
-$("#nav-add").addEventListener("click", () => openForm());
+$("#tablet-settings").addEventListener("click", () => showView(currentView === "settings" ? "inventory" : "settings"));
 $("#nav-inventory").addEventListener("click", () => {
   if (!dialog.open) {
     showView("inventory");
@@ -565,14 +616,13 @@ $("#nav-inventory").addEventListener("click", () => {
   }
 });
 $("#nav-settings").addEventListener("click", () => {
-  if (!dialog.open && !tabletMode && window.innerWidth > 800) showView("settings");
+  if (!dialog.open) showView("settings");
 });
 $("#close-dialog").addEventListener("click", closeForm);
 $("#cancel").addEventListener("click", closeForm);
 dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
 dialog.addEventListener("close", () => {
   cancelLookup();
-  $("#nav-add").classList.remove("active");
   showView(currentView);
 });
 $("#quantity-minus").addEventListener("click", () => {
@@ -588,11 +638,7 @@ document.querySelectorAll("[data-date-increment]").forEach((button) => button.ad
   if (increment === "day" || increment === "week") {
     date.setDate(date.getDate() + (increment === "day" ? 1 : 7));
   } else {
-    const day = date.getDate();
-    date.setDate(1);
-    date.setMonth(date.getMonth() + (increment === "month" ? 1 : 12));
-    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-    date.setDate(Math.min(day, lastDay));
+    addMonths(date, increment === "month" ? 1 : 12);
   }
   $("#expires_on").value = localDate(date);
 }));

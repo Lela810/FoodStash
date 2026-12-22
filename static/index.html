@@ -15,14 +15,13 @@
     <p class="sidebar-caption">A LITTLE ORDER. LESS WASTE.</p>
     <nav aria-label="Main navigation">
       <button class="nav-button active" id="nav-inventory" aria-current="page"><span aria-hidden="true">&#9638;</span> My reserves</button>
-      <button class="nav-button" id="nav-add"><span aria-hidden="true">+</span> Scan &amp; add</button>
       <button class="nav-button" id="nav-settings"><span aria-hidden="true">&#9881;</span> Settings</button>
     </nav>
     <div class="sidebar-note"><span class="leaf" aria-hidden="true">&#10043;</span><strong>Good food deserves<br>a good home.</strong><p>Keep track of what you have.<br>Make the most of every shelf.</p></div>
     <footer><span class="status-dot"></span> Your cellar companion <span id="version"></span></footer>
   </aside>
   <main>
-    <header class="page-header"><div id="inventory-heading"><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Your cellar, in order<span>.</span></h1><p class="subtitle">Know what's in stock. Enjoy it before it's gone.</p></div><div id="settings-heading" hidden><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Settings<span>.</span></h1><p class="subtitle">Make FoodStash feel like home.</p></div><div class="header-actions"><button id="tablet-theme" type="button" class="tablet-only secondary" aria-label="Dark appearance" aria-pressed="false" title="Toggle light or dark appearance"><span aria-hidden="true">&#9728;</span></button><button id="tablet-mode" class="secondary" aria-pressed="false">Tablet mode</button><button id="open-add" class="primary"><span aria-hidden="true">+</span> Add to reserves</button></div></header>
+    <header class="page-header"><div id="inventory-heading"><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Your cellar, in order<span>.</span></h1><p class="subtitle">Know what's in stock. Enjoy it before it's gone.</p></div><div id="settings-heading" hidden><p class="eyebrow">YOUR PERSONAL PANTRY</p><h1>Settings<span>.</span></h1><p class="subtitle">Make FoodStash feel like home.</p></div><div class="header-actions"><button id="tablet-theme" type="button" class="tablet-only secondary" aria-label="Dark appearance" aria-pressed="false" title="Toggle light or dark appearance"><span aria-hidden="true">&#9728;</span></button><button id="tablet-settings" type="button" class="tablet-only secondary">Settings</button><button id="tablet-mode" class="secondary" aria-pressed="false">Tablet mode</button><button id="open-add" class="primary"><span aria-hidden="true">+</span> Add to reserves</button></div></header>
     <div id="theme-status" role="status" aria-live="polite"></div>
     <section id="settings-view" class="inventory-panel settings-panel" aria-labelledby="settings-title" hidden>
       <div class="panel-top"><div><h2 id="settings-title">Appearance</h2><p>Choose how FoodStash looks.</p></div></div>
@@ -31,6 +30,19 @@
           <button type="button" class="theme-option" data-theme-choice="system" aria-pressed="true">System</button>
           <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false">Light</button>
           <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        </div>
+        <div class="panel-top"><div><h2 id="expiry-settings-title">Default expiry</h2><p>Starting date for new batches. Always check the package.</p></div></div>
+        <div class="theme-settings">
+          <div class="theme-options" role="group" aria-labelledby="expiry-settings-title">
+            <button type="button" class="theme-option" data-expiry-default="today" aria-pressed="false">Today</button>
+            <button type="button" class="theme-option" data-expiry-default="week" aria-pressed="false">1 week</button>
+            <button type="button" class="theme-option" data-expiry-default="month" aria-pressed="false">1 month</button>
+            <button type="button" class="theme-option" data-expiry-default="3months" aria-pressed="false">3 months</button>
+            <button type="button" class="theme-option" data-expiry-default="6months" aria-pressed="false">6 months</button>
+            <button type="button" class="theme-option" data-expiry-default="year" aria-pressed="true">1 year</button>
+            <button type="button" class="theme-option" data-expiry-default="2years" aria-pressed="false">2 years</button>
+          </div>
+          <p id="expiry-settings-status" role="status" aria-live="polite"></p>
         </div>
       </div>
     </section>
@@ -71,10 +83,12 @@
       <div id="product-photo" class="product-photo" hidden><div id="lookup-image" class="photo-frame"></div><a id="photo-source" target="_blank" rel="noopener noreferrer">Photo: Open Food Facts contributors (CC BY-SA)</a></div>
       <input id="image_url" name="image_url" type="hidden" value="" hidden>
       <label for="name">Product name <span class="required">*</span></label><input id="name" name="name" required maxlength="160" placeholder="e.g. Chopped tomatoes">
+      <label for="package_size">Package size <span class="optional">optional</span></label><input id="package_size" name="package_size" maxlength="100" placeholder="e.g. 500 g, 1 L or 6 x 330 ml">
+      <p class="tablet-only form-hint">To enter or change the package size manually, use desktop mode.</p>
       <div class="form-row"><div><label for="expires_on">Expiry date <span class="required">*</span></label><input type="date" id="expires_on" name="expires_on" required><div class="date-shortcuts" role="group" aria-label="Add to expiry date"><button type="button" data-date-increment="day">+1 day</button><button type="button" data-date-increment="week">+1 week</button><button type="button" data-date-increment="month">+1 month</button><button type="button" data-date-increment="year">+1 year</button></div><div id="existing-expiries" hidden><p>Or reuse a stocked batch date:</p><div id="existing-expiry-options" class="date-shortcuts" role="group" aria-label="Existing expiry dates"></div></div></div><div class="quantity-field"><label for="quantity">Quantity <span class="required">*</span></label><div class="stepper"><button type="button" id="quantity-minus" aria-label="Decrease quantity">-</button><input id="quantity" name="quantity" type="number" min="1" max="9999" step="1" value="1" required><button type="button" id="quantity-plus" aria-label="Increase quantity">+</button></div></div></div>
       <label class="typing-only" for="location">Shelf or location <span class="optional">optional</span></label><input class="typing-only" id="location" name="location" maxlength="80" placeholder="e.g. Cellar, shelf 2">
       <label class="typing-only" for="notes">Notes <span class="optional">optional</span></label><textarea class="typing-only" id="notes" name="notes" maxlength="500" rows="2" placeholder="Anything worth remembering"></textarea>
-      <p class="form-hint">Matching barcode and expiry date adds to the existing batch; different dates stay separate.</p>
+      <p class="form-hint">Matching barcode, expiry date and package size adds to the existing batch; different sizes or dates stay separate.</p>
       <p id="form-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" id="cancel" class="secondary">Cancel</button><button type="submit" id="save" class="primary">Save to reserves</button></div>
     </form>

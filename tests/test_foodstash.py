@@ -70,8 +70,17 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual("Keep", rows[1]["notes"])
 
     def test_persistence_after_new_instance(self):
-        self.stock.add(item(name="A <script> is plain text"))
+        self.stock.add(item(name="A <script> is plain text", package_size="6 x 330 ml"))
         self.assertEqual(self.stock.list(), foodstash.Inventory(self.path).list())
+
+    def test_package_size_separates_batches_and_is_editable(self):
+        first = self.stock.add(item(package_size=" 500 g "))
+        second = self.stock.add(item(package_size="1 kg"))
+        unspecified = self.stock.add(item())
+        self.assertEqual(3, len({first["id"], second["id"], unspecified["id"]}))
+        self.assertEqual(first["id"], self.stock.add(item(package_size="500 g"))["id"])
+        self.assertTrue(self.stock.update(second["id"], item(package_size="2 kg")))
+        self.assertEqual("2 kg", next(row["package_size"] for row in self.stock.list() if row["id"] == second["id"]))
 
     def test_edit_consume_delete(self):
         key = self.stock.add(item())["id"]
@@ -114,14 +123,14 @@ class InventoryTests(unittest.TestCase):
         db.close()
         migrated = foodstash.Inventory(legacy)
         row = migrated.list()[0]
-        self.assertEqual((42, "Rice", 3, ""), (row["id"], row["name"], row["quantity"], row["image_url"]))
+        self.assertEqual((42, "Rice", 3, "", ""), (row["id"], row["name"], row["quantity"], row["image_url"], row["package_size"]))
         self.assertEqual(migrated.list(), foodstash.Inventory(legacy).list())
 
     def test_invalid_inputs_never_change_inventory(self):
         invalid = [item(name=" "), item(quantity=0), item(quantity=10000), item(quantity=True),
                    item(quantity=1.5), item(expires_on="2026-02-30"), item(expires_on="2026-2-2"),
                    item(barcode="../foo"), item(name=None), item(notes="x" * 501),
-                   item(unexpected="field"), item(image_url=None),
+                   item(unexpected="field"), item(image_url=None), item(package_size=None), item(package_size="x" * 101),
                    item(image_url="https://evil.example/photo.jpg"),
                    item(barcode="", image_url="https://images.openfoodfacts.org/images/products/12345678/front.1.jpg"),
                    [], None]
@@ -139,13 +148,28 @@ class LookupTests(unittest.TestCase):
     def test_found(self, mocked):
         mocked.return_value = self.response({"status": 1, "product": {
             "product_name": "Tomatoes", "brands": "Brand", "quantity": "400 g"}})
-        self.assertEqual("Tomatoes - Brand", foodstash.lookup_product("0001234567890")["name"])
+        product = foodstash.lookup_product("0001234567890")
+        self.assertEqual("Tomatoes - Brand", product["name"])
+        self.assertEqual("400 g", product["size"])
         request = mocked.call_args.args[0]
         self.assertIn("/0001234567890.json", request.full_url)
         self.assertIn("FoodStash/", request.headers["User-agent"])
         self.assertIn("https://ch.openfoodfacts.org/", request.full_url)
         self.assertIn("cc=ch&lc=de", request.full_url)
         self.assertIn("selected_images", request.full_url)
+
+    @patch("foodstash.urlopen")
+    def test_package_size_fallbacks(self, mocked):
+        for fields, expected in [
+            ({"quantity": " 6 x 330 ml "}, "6 x 330 ml"),
+            ({"quantity": "", "product_quantity": 1.5, "product_quantity_unit": "l"}, "1.5 l"),
+            ({"product_quantity": 500}, ""),
+            ({"quantity": None, "product_quantity": None, "product_quantity_unit": "g"}, ""),
+            ({}, ""),
+            ({"quantity": "x" * 101}, ""),
+        ]:
+            mocked.return_value = self.response({"status": 1, "product": {"product_name": "Food", **fields}})
+            self.assertEqual(expected, foodstash.lookup_product("12345678")["size"])
 
     def test_product_title_brand_formatting(self):
         cases = [

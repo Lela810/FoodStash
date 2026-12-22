@@ -10,6 +10,7 @@ class Element {
     this.hidden = false;
     this.disabled = false;
     this.children = [];
+    this.descendants = new Map();
     this.handlers = {};
     this.classes = new Set();
     this.classList = {
@@ -23,7 +24,10 @@ class Element {
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { delete this[name]; }
   append(child) { this.children.push(child); }
-  querySelector() { return new Element(); }
+  querySelector(selector) {
+    if (!this.descendants.has(selector)) this.descendants.set(selector, new Element());
+    return this.descendants.get(selector);
+  }
   cloneNode() { return new Element(); }
   replaceChildren(...children) { this.children = children; }
   focus() {}
@@ -43,13 +47,19 @@ async function main() {
     });
   assert.deepEqual(shortcuts.map(button => button.textContent), ["+1 day", "+1 week", "+1 month", "+1 year"]);
   const shortcut = (increment) => shortcuts.find(button => button.dataset.dateIncrement === increment).handlers.click();
+  const expiryChoices = [...html.matchAll(/data-expiry-default="([^"]+)"/g)].map(([, value]) => {
+    const button = new Element();
+    button.dataset = { expiryDefault: value };
+    return button;
+  });
+  const chooseExpiry = (value) => expiryChoices.find(button => button.dataset.expiryDefault === value).handlers.click();
   const element = (selector) => {
     if (!elements.has(selector)) elements.set(selector, new Element());
     return elements.get(selector);
   };
   const handlers = {};
   const location = { href: "http://localhost/?tablet=1" };
-  let product = { name: "Scanner test food", image_url: "", brand: "", size: "" };
+  let product = { name: "Scanner test food", image_url: "", brand: "", size: "500 g" };
   let lookups = 0;
   let stock = [];
   let failInventory = false;
@@ -61,22 +71,25 @@ async function main() {
   const windowHandlers = {};
   const window = { innerWidth: 800, addEventListener: (name, callback) => { windowHandlers[name] = callback; } };
   let now = 1000000;
+  const savedPreferences = new Map();
+  const localStorage = { getItem: key => savedPreferences.get(key) || null, setItem: (key, value) => savedPreferences.set(key, value) };
+  let lastSaved;
   const document = {
     body: new Element(),
     querySelector: element,
-    querySelectorAll: (selector) => selector === "[data-date-increment]" ? shortcuts : [],
+    querySelectorAll: (selector) => selector === "[data-date-increment]" ? shortcuts : selector === "[data-expiry-default]" ? expiryChoices : [],
     createElement: () => new Element(),
     addEventListener: (name, callback) => { handlers[name] = callback; },
   };
   element("#settings-view").hidden = true;
   element("#item-form").reset = () => {
-    for (const id of ["name", "barcode", "image_url", "expires_on", "location", "notes"]) element("#" + id).value = "";
+    for (const id of ["name", "barcode", "image_url", "expires_on", "location", "notes", "package_size"]) element("#" + id).value = "";
     element("#quantity").value = "1";
   };
   element("#item-form").elements = { namedItem: (name) => element("#" + name) };
   element("#item-template").content = new Element();
   const context = vm.createContext({
-    document, location, URL, Intl, Date, AbortController, console,
+    document, location, URL, Intl, Date, AbortController, console, localStorage,
     history: { replaceState: (_state, _title, url) => { location.href = url.href; } },
     performance: { now: () => now },
     window,
@@ -85,7 +98,7 @@ async function main() {
     clearTimeout: (id) => timeouts.delete(id),
     FormData: class {
       *[Symbol.iterator]() {
-        for (const name of ["name", "barcode", "image_url", "expires_on", "quantity", "location", "notes"]) {
+        for (const name of ["name", "barcode", "image_url", "expires_on", "quantity", "location", "notes", "package_size"]) {
           yield [name, element("#" + name).value];
         }
       }
@@ -93,6 +106,7 @@ async function main() {
     fetch: async (url, options = {}) => {
       if (url.startsWith("/api/products/")) lookups++;
       const mutating = options.method && options.method !== "GET";
+      if (mutating && options.body) lastSaved = JSON.parse(options.body);
       if (mutating && failMutation) return { ok: false, json: async () => ({ error: "Mutation failed" }) };
       if (url.endsWith("/consume")) {
         mutations++;
@@ -120,18 +134,25 @@ async function main() {
   assert.match(html, /id="tablet-toast"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.equal(element("#name").readOnly, true);
   assert.equal(element("#quantity").readOnly, true);
+  assert.equal(element("#package_size").readOnly, true);
   assert.equal(element("#save").disabled, true);
   scan("3017620422003");
   await settle();
   assert.equal(element("#item-dialog").open, true);
   assert.equal(element("#name").value, product.name);
+  assert.equal(element("#package_size").value, "500 g");
   assert.equal(element("#save").disabled, false);
   assert.equal(element("#existing-expiries").hidden, true, "Out-of-stock scans offer no existing dates");
   const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = tomorrow.getDate();
+  tomorrow.setDate(1);
+  tomorrow.setMonth(tomorrow.getMonth() + 12);
+  tomorrow.setDate(Math.min(day, new Date(tomorrow.getFullYear(), tomorrow.getMonth() + 1, 0).getDate()));
   const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  assert.equal(element("#expires_on").value, localDate(tomorrow), "Default expiry is one year");
+  tomorrow.setDate(tomorrow.getDate() + 1);
   shortcut("day");
-  assert.equal(element("#expires_on").value, localDate(tomorrow), "First increment starts from today");
+  assert.equal(element("#expires_on").value, localDate(tomorrow), "First increment starts from default");
   tomorrow.setDate(tomorrow.getDate() + 1);
   shortcut("day");
   assert.equal(element("#expires_on").value, localDate(tomorrow), "Repeated taps advance the selected date");
@@ -162,17 +183,33 @@ async function main() {
   assert.match(element("#lookup-status").textContent, /Unknown product/);
   element("#desktop-setup").handlers.click();
   assert.equal(element("#name").readOnly, false);
+  assert.equal(element("#package_size").readOnly, false);
+  element("#package_size").value = "6 x 330 ml";
   assert.equal(new URL(location.href).searchParams.has("tablet"), false);
   const before = lookups;
   handlers.keydown({ key: "3" });
   handlers.keydown({ key: "Enter" });
   assert.equal(lookups, before, "Desktop mode must not intercept keys");
+  vm.runInContext('openForm()', context);
+  element("#name").value = "Manual food";
+  element("#package_size").value = "6 x 330 ml";
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.equal(lastSaved.package_size, "6 x 330 ml", "Manual package size is submitted");
+  vm.runInContext('openForm()', context);
+  element("#name").value = "Food without size";
+  await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.equal(lastSaved.package_size, "", "Package size is optional");
+  product = { name: "No size food", image_url: "", brand: "", size: "" };
+  vm.runInContext('openForm()', context);
+  element("#barcode").value = "12345678";
+  await element("#lookup").handlers.click();
+  assert.equal(element("#package_size").value, "", "Missing lookup size remains optional");
   element("#tablet-mode").handlers.click();
   assert.equal(new URL(location.href).searchParams.get("tablet"), "1");
   assert.equal(element("#name").readOnly, true);
   stock = [
     {id: 2, barcode:"3017620422003", name:"Stored food", image_url:"", expires_on:"2028-03-01", quantity:3, location:"Shelf B", notes:""},
-    {id: 1, barcode:"3017620422003", name:"Stored food", image_url:"", expires_on:"2027-01-01", quantity:2, location:"Shelf A", notes:""},
+    {id: 1, barcode:"3017620422003", name:"Stored food", image_url:"", expires_on:"2027-01-01", quantity:2, location:"Shelf A", notes:"", package_size:"1 L"},
   ];
   scan("3017620422003");
   await settle();
@@ -188,7 +225,8 @@ async function main() {
   element("#scan-add").handlers.click();
   assert.equal(element("#scan-dialog").open, false);
   assert.equal(element("#name").value, "Stored food");
-  assert.equal(element("#expires_on").value, "", "New batch must require its own expiry date");
+  assert.equal(element("#package_size").value, "1 L", "Saved package size is reused");
+  assert.equal(element("#expires_on").value, vm.runInContext("defaultExpiryDate()", context));
   assert.equal(element("#existing-expiries").hidden, false);
   const expiryOptions = element("#existing-expiry-options").children;
   assert.equal(expiryOptions.length, 2, "All distinct stocked dates should be offered");
@@ -218,6 +256,7 @@ async function main() {
   }
   failMutation = true;
   await element("#item-form").handlers.submit({ preventDefault() {} });
+  assert.equal(lastSaved.package_size, "1 L");
   assert.equal(element("#tablet-toast").textContent, "", "Failed addition must not show success");
   assert.match(element("#form-error").textContent, /Mutation failed/);
   failMutation = false;
@@ -310,20 +349,34 @@ async function main() {
   assert.equal(groups[0].children.length, 3, "Each expiry retains a separate row");
   assert.equal(element("#stat-total").textContent, 7);
   assert.equal(element("#stat-batches").textContent, 4);
+  assert.equal(groups[0].children[1].querySelector(".product-meta").textContent, "No shelf assigned \u00b7 12345678");
+  vm.runInContext('items[0].package_size = "500 g"; render()', context);
+  assert.match(element("#inventory").children[0].children[1].querySelector(".product-meta").textContent, /500 g/);
   assert.match(html, /id="nav-settings"/);
+  assert.doesNotMatch(html, /id="nav-add"/);
+  assert.match(html, /id="open-add"/);
+  assert.match(html, /id="scan-add"/);
   assert.match(html, /id="settings-view"[^>]*hidden/);
-  const css = fs.readFileSync("static/styles.css", "utf8");
-  assert.match(css, /@media\(max-width:800px\)\{#nav-settings\{display:none\}\}/);
-  element("#nav-settings").handlers.click();
-  assert.notEqual(element("#settings-view").hidden, false, "Settings is unavailable in tablet mode");
+  element("#tablet-settings").handlers.click();
+  assert.equal(element("#settings-view").hidden, false, "Settings is available in tablet mode");
+  chooseExpiry("month");
+  assert.equal(savedPreferences.get("foodstash-default-expiry"), "month");
+  assert.equal(vm.runInContext('defaultExpiryDate(new Date(2028, 0, 31, 12))', context), "2028-02-29");
+  assert.equal(vm.runInContext('defaultExpiryDate(new Date(2027, 11, 31, 12))', context), "2028-01-31");
+  vm.runInContext('expiryDefault = "year"; readExpiryPreference()', context);
+  assert.equal(vm.runInContext("expiryDefault", context), "month", "Preference reloads from browser storage");
+  assert.equal(expiryChoices.find(button => button.dataset.expiryDefault === "month")["aria-pressed"], "true");
+  vm.runInContext('openForm()', context);
+  assert.equal(element("#expires_on").value, vm.runInContext("defaultExpiryDate()", context), "New batches use the saved preference");
+  element("#item-dialog").close();
+  element("#tablet-settings").handlers.click();
   element("#tablet-mode").handlers.click();
   window.innerWidth = 1200;
   element("#nav-settings").handlers.click();
   assert.equal(element("#settings-view").hidden, false);
   assert.equal(element("#inventory-view").hidden, true);
   assert.equal(element("#nav-settings")["aria-current"], "page");
-  element("#nav-add").handlers.click();
-  assert.equal(element("#nav-settings")["aria-current"], undefined);
+  element("#open-add").handlers.click();
   element("#item-dialog").close();
   assert.equal(element("#nav-settings")["aria-current"], "page", "Closing add returns to Settings");
   element("#nav-inventory").handlers.click();
@@ -332,14 +385,8 @@ async function main() {
   assert.equal(element("#nav-inventory")["aria-current"], "page");
   element("#nav-settings").handlers.click();
   window.innerWidth = 800;
-  windowHandlers.resize();
-  assert.equal(element("#settings-view").hidden, true, "Narrowing the viewport returns to inventory");
-  window.innerWidth = 1200;
-  element("#nav-settings").handlers.click();
   element("#tablet-mode").handlers.click();
-  assert.equal(element("#settings-view").hidden, true, "Entering tablet mode returns to inventory");
-  assert.equal(element("#inventory-view").hidden, false);
-  assert.equal(element("#nav-inventory")["aria-current"], "page");
+  assert.equal(element("#settings-view").hidden, false, "Settings remains available in tablet mode");
   console.log("PASS: tablet scanner, date shortcuts, batch grouping, scan choices and refresh.");
 }
 

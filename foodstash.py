@@ -49,10 +49,10 @@ def product_image(product):
 def validate_item(data):
     if not isinstance(data, dict):
         raise ValidationError("Enter a product name, expiry date and quantity.")
-    if set(data) - {"name", "barcode", "expires_on", "quantity", "location", "notes", "image_url"}:
+    if set(data) - {"name", "barcode", "expires_on", "quantity", "location", "notes", "image_url", "package_size"}:
         raise ValidationError("Unknown inventory field.")
     result = {}
-    for key, limit in (("name", 160), ("barcode", 32), ("location", 80), ("notes", 500)):
+    for key, limit in (("name", 160), ("barcode", 32), ("location", 80), ("notes", 500), ("package_size", 100)):
         value = data.get(key, "")
         if not isinstance(value, str) or len(value.strip()) > limit:
             raise ValidationError(f"{key.capitalize()} must be text of at most {limit} characters.")
@@ -98,6 +98,8 @@ class Inventory:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(items)")}
             if "image_url" not in columns:
                 db.execute("ALTER TABLE items ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+            if "package_size" not in columns:
+                db.execute("ALTER TABLE items ADD COLUMN package_size TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def connect(self):
@@ -121,8 +123,8 @@ class Inventory:
             existing = None
             if item["barcode"]:
                 existing = db.execute(
-                    "SELECT * FROM items WHERE barcode=? AND expires_on=? ORDER BY id LIMIT 1",
-                    (item["barcode"], item["expires_on"]),
+                    "SELECT * FROM items WHERE barcode=? AND expires_on=? AND package_size=? ORDER BY id LIMIT 1",
+                    (item["barcode"], item["expires_on"], item["package_size"]),
                 ).fetchone()
             if existing:
                 quantity = existing["quantity"] + item["quantity"]
@@ -131,8 +133,8 @@ class Inventory:
                 db.execute("UPDATE items SET quantity=? WHERE id=?", (quantity, existing["id"]))
                 return dict(db.execute("SELECT * FROM items WHERE id=?", (existing["id"],)).fetchone())
             cursor = db.execute("""
-                INSERT INTO items (name,barcode,expires_on,quantity,location,notes,image_url)
-                VALUES (:name,:barcode,:expires_on,:quantity,:location,:notes,:image_url)
+                INSERT INTO items (name,barcode,expires_on,quantity,location,notes,image_url,package_size)
+                VALUES (:name,:barcode,:expires_on,:quantity,:location,:notes,:image_url,:package_size)
             """, item)
             return dict(db.execute("SELECT * FROM items WHERE id=?", (cursor.lastrowid,)).fetchone())
 
@@ -142,7 +144,8 @@ class Inventory:
         with self.connect() as db:
             cursor = db.execute("""
                 UPDATE items SET name=:name,barcode=:barcode,expires_on=:expires_on,
-                quantity=:quantity,location=:location,notes=:notes,image_url=:image_url WHERE id=:id
+                quantity=:quantity,location=:location,notes=:notes,image_url=:image_url,
+                package_size=:package_size WHERE id=:id
             """, item)
             return bool(cursor.rowcount)
 
@@ -180,13 +183,27 @@ def product_title(name, brands):
     return title
 
 
+def product_size(product):
+    quantity = product.get("quantity")
+    if isinstance(quantity, str) and quantity.strip() and len(quantity.strip()) <= 100:
+        return quantity.strip()
+    amount, unit = product.get("product_quantity"), product.get("product_quantity_unit")
+    if (type(amount) in (str, int, float) and isinstance(unit, str)
+            and re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?", str(amount).strip())
+            and re.fullmatch(r"[A-Za-z]+", unit.strip())):
+        size = f"{str(amount).strip()} {unit.strip()}"
+        if len(size) <= 100:
+            return size
+    return ""
+
+
 def lookup_product(barcode):
     if not re.fullmatch(r"(?:[0-9]{8}|[0-9]{12,14})", barcode):
         raise ValidationError("Lookup supports 8, 12, 13 or 14 digit food barcodes. Other products can be entered manually.")
     request = Request(
         f"https://ch.openfoodfacts.org/api/v2/product/{barcode}.json"
         "?cc=ch&lc=de&fields=code,product_name,product_name_de,product_name_fr,"
-        "product_name_it,product_name_en,brands,quantity,selected_images,image_front_url,image_url",
+        "product_name_it,product_name_en,brands,quantity,product_quantity,product_quantity_unit,selected_images,image_front_url,image_url",
         headers={"User-Agent": f"FoodStash/{VERSION} (https://github.com/Lela810/FoodStash)"},
     )
     try:
@@ -215,7 +232,7 @@ def lookup_product(barcode):
         return {"barcode": barcode, "name": product_title(name, product.get("brands")),
                 "image_url": product_image(product),
                 "brand": product.get("brands") if isinstance(product.get("brands"), str) else "",
-                "size": product.get("quantity") if isinstance(product.get("quantity"), str) else ""}
+                "size": product_size(product)}
     except HTTPError as exc:
         exc.close()
         if exc.code == 404:
